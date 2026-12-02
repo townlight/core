@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0
 """Contract tests for the deny-by-default department authority.
 
 No database is required here: these cover provenance, deny-by-default, scope isolation, role

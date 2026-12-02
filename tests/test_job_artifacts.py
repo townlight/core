@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0
 """Claim-bound artifact acceptance: identity binding, live claim, paths and hashes.
 
 Unit tests of the refusal and binding contract. They need no database: the live-claim check

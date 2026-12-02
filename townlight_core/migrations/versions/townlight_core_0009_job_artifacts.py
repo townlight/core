@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0
 """Append-only, claim-bound artifact acceptance records for leased jobs.
 
 Additive only: no existing queue table or consumer path is changed. One row per accepted

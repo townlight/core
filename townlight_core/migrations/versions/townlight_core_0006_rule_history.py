@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0
 """Immutable, cited jurisdiction-rule version history.
 
 Additive only: the consumer-owned ``exemption_rules`` working table is untouched, so

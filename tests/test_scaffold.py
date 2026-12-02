@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0
 """Contract tests for ``townlight_core.scaffold`` (ADR-0007).
 
 These tests assert the properties the beta plan actually needs, not a framework:
@@ -137,12 +137,12 @@ def test_generated_manifest_is_valid_under_core_contracts() -> None:
     assert "civicnotes" in registry.enabled_module_ids
 
 
-def test_generated_sources_carry_agpl_spdx_and_no_secrets() -> None:
+def test_generated_sources_carry_license_spdx_and_no_secrets() -> None:
     plan = plan_module_project(make_spec())
 
     for item in plan.files:
         if item.relative_path.endswith(".py"):
-            assert item.content.startswith("# SPDX-License-Identifier: AGPL-3.0-only"), (
+            assert item.content.startswith("# SPDX-License-Identifier: Apache-2.0"), (
                 item.relative_path
             )
         assert "password" not in item.content.lower()
@@ -150,7 +150,7 @@ def test_generated_sources_carry_agpl_spdx_and_no_secrets() -> None:
         assert not re.search(r"(?i)\b(secret|token)\s*[:=]\s*['\"][A-Za-z0-9_\-]{8,}['\"]", item.content)
 
     pyproject = next(item.content for item in plan.files if item.relative_path == "pyproject.toml")
-    assert 'license = "AGPL-3.0-only"' in pyproject
+    assert 'license = "Apache-2.0"' in pyproject
     assert "townlight_core>=" in pyproject
 
 

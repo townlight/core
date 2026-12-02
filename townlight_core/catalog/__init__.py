@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0
 """Shared, transaction-owned municipal systems catalog.
 
 The application authenticates the caller and owns commit/rollback. This library

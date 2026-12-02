@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0
 """ADR-0008 must extend the catalog deferral without rewriting history.
 
 The historical ADR-0001/ADR-0004 text stays byte-identical; ADR-0008 records the actual

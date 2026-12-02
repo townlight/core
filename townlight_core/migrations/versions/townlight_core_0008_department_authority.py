@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0
 """Append-only department grant ledger for the shared Core authority.
 
 Additive only: no existing table, row or consumer path is changed. One row per grant/revoke

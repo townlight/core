@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0
 """Deny-by-default, department-scoped shared authority for Core consumers.
 
 What this module is

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0
 """ADR-0009 must record the authority contract without rewriting earlier ADRs.
 
 Mirrors how ADR-0007 and ADR-0008 handled their deferrals: the historical ADR text stays
