@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0
 """Townlight Core module scaffold.
 
 The historical CO-7 deferral (docs/adr/ADR-0003-defer-civiccore-scaffold.md) is

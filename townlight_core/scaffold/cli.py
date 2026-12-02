@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0
 """Command-line entry point for generating one Townlight module project.
 
 ``python -m townlight_core.scaffold generate ...`` writes a complete module skeleton

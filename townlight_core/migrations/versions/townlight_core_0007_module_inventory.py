@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0
 """Append-only, scope-keyed installed-module inventory.
 
 Additive only: no existing table, row or consumer path is changed. One header row per

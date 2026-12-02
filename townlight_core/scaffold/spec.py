@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0
 """Validated input contract for generating one Townlight module project.
 
 The generator's leverage is real: every accepted name becomes a package name,

@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
 # `townlight_core.scaffold`
 
 The generator that turns one validated module id into a working Townlight module skeleton.
@@ -8,7 +8,7 @@ ADR-0007 records the contract; ADR-0003 remains the historical deferral.
 
 | Path (inside the new project directory) | Purpose |
 | --- | --- |
-| `pyproject.toml` | AGPL-3.0-only module package with a `townlight_core>=` floor. |
+| `pyproject.toml` | Apache-2.0 module package with a `townlight_core>=` floor. |
 | `src/<package>/manifest.json` | Validates through `townlight_core.platform.ModuleManifest`. |
 | `src/<package>/manifest.py` | `load_manifest()` — typed access, validated on load. |
 | `src/<package>/app.py` | Minimal FastAPI staff surface using Core bearer auth. |

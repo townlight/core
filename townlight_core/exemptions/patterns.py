@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0
 # Extracted from Townlight Records; detector behavior retained.
 """Tier 1 PII Detection Patterns (RegEx).
 

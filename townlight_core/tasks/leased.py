@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0
 """Committed claims and heartbeat fencing, adapted from TownReporter job ownership.
 
 Handlers must be cooperative async functions. External authoritative effects need
