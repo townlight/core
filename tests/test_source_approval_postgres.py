@@ -1,7 +1,8 @@
 """PostgreSQL-backed tests for the shared source, approval and link store.
 
-These tests need a disposable real PostgreSQL (testcontainers Docker, or the native
-``TOWNLIGHT_CORE_TEST_DATABASE_URL`` used by hosted Windows CI). Without either they skip;
+These tests need a disposable real PostgreSQL (testcontainers Docker, the native
+``TOWNLIGHT_CORE_TEST_DATABASE_URL`` used by hosted Windows CI, or
+``TOWNLIGHT_CORE_TEST_LOCAL_PG_URL`` for a local server). Without any of those they skip;
 the database-free self-approval proof lives in ``test_source_approval_self_approval.py``.
 """
 
@@ -23,7 +24,9 @@ from townlight_core.source_approval import (
 
 
 def _postgres_available() -> bool:
-    if os.environ.get("TOWNLIGHT_CORE_TEST_DATABASE_URL"):
+    if os.environ.get("TOWNLIGHT_CORE_TEST_DATABASE_URL") or os.environ.get(
+        "TOWNLIGHT_CORE_TEST_LOCAL_PG_URL"
+    ):
         return True
     try:
         import docker  # type: ignore[import-untyped]
@@ -39,8 +42,9 @@ def _postgres_available() -> bool:
 def pg_container():
     if not _postgres_available():
         pytest.skip(
-            "Docker daemon or testcontainers[postgres] not available; PostgreSQL tests "
-            "require a disposable container or TOWNLIGHT_CORE_TEST_DATABASE_URL"
+            "Docker daemon or testcontainers[postgres] not available and neither "
+            "TOWNLIGHT_CORE_TEST_DATABASE_URL nor TOWNLIGHT_CORE_TEST_LOCAL_PG_URL is set; "
+            "PostgreSQL tests require a disposable container or one of those variables"
         )
     with postgres_fixture("pgvector/pgvector:pg17") as pg:
         yield pg

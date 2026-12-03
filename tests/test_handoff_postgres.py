@@ -1,8 +1,9 @@
 """PostgreSQL-backed tests for the durable handoff and receipt store.
 
-These tests need a disposable real PostgreSQL. Point ``TOWNLIGHT_CORE_HANDOFF_TEST_PG_URL`` at
-an empty database the test may upgrade and truncate. Without it the module skips with a clear
-reason. The database-free contract proof lives in ``test_handoff_unit.py``.
+These tests need a disposable real PostgreSQL, provided by the shared
+``tests._postgres_fixture.postgres_fixture`` (a Docker container, the hosted CI database, or a
+server named by ``TOWNLIGHT_CORE_TEST_LOCAL_PG_URL``). Without any of those the module skips
+with a clear reason. The database-free contract proof lives in ``test_handoff_unit.py``.
 """
 
 from __future__ import annotations
@@ -14,18 +15,36 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 import sqlalchemy as sa
 
+from tests._postgres_fixture import postgres_fixture
 from townlight_core.handoff import Conflict, HandoffStore, NotFound
 from townlight_core.migrations.runner import upgrade_to_head
 
-PG_URL = os.environ.get("TOWNLIGHT_CORE_HANDOFF_TEST_PG_URL")
 
-pytestmark = pytest.mark.skipif(
-    not PG_URL,
-    reason=(
-        "TOWNLIGHT_CORE_HANDOFF_TEST_PG_URL is not set; these tests need a disposable "
-        "PostgreSQL database (no Docker here)"
-    ),
-)
+def _postgres_available() -> bool:
+    if os.environ.get("TOWNLIGHT_CORE_TEST_DATABASE_URL") or os.environ.get(
+        "TOWNLIGHT_CORE_TEST_LOCAL_PG_URL"
+    ):
+        return True
+    try:
+        import docker  # type: ignore[import-untyped]
+        import testcontainers.postgres  # noqa: F401
+
+        docker.from_env().ping()
+        return True
+    except Exception:  # noqa: BLE001 - any import/daemon failure means "not available"
+        return False
+
+
+@pytest.fixture(scope="session")
+def pg_container():
+    if not _postgres_available():
+        pytest.skip(
+            "Docker daemon or testcontainers[postgres] not available and neither "
+            "TOWNLIGHT_CORE_TEST_DATABASE_URL nor TOWNLIGHT_CORE_TEST_LOCAL_PG_URL is set; "
+            "PostgreSQL tests require a disposable container or one of those variables"
+        )
+    with postgres_fixture("pgvector/pgvector:pg17") as pg:
+        yield pg
 
 PENDING = {
     "source_id": "story-1",
@@ -38,9 +57,10 @@ PENDING = {
 
 
 @pytest.fixture(scope="session")
-def engine():
+def engine(pg_container):
+    url = pg_container.get_connection_url()
     old_url = os.environ.get("DATABASE_URL")
-    os.environ["DATABASE_URL"] = PG_URL
+    os.environ["DATABASE_URL"] = url
     try:
         upgrade_to_head()
     finally:
@@ -48,7 +68,7 @@ def engine():
             os.environ.pop("DATABASE_URL", None)
         else:
             os.environ["DATABASE_URL"] = old_url
-    created = sa.create_engine(PG_URL, future=True)
+    created = sa.create_engine(url, future=True)
     try:
         yield created
     finally:
