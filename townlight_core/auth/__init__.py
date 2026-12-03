@@ -31,6 +31,18 @@ from townlight_core.auth.department_scope import (
     scope_search_results,
     TRUSTED_AUTH_METHODS,
 )
+from townlight_core.auth.roles import (
+    ALL_MODULES,
+    ROLE_KIND_ADMIN,
+    ROLE_KIND_AUDITOR,
+    ROLE_KIND_STAFF,
+    STAFF_ROLES,
+    StaffRole,
+    get_role,
+    registry_as_json,
+    role_allows_module,
+    role_ids,
+)
 from townlight_core.auth.staff_key import staff_key_gate
 from townlight_core.auth.suite_session import (
     SuiteSessionConfigError,
@@ -49,6 +61,7 @@ from townlight_core.auth.trusted_headers import (
 )
 
 __all__ = [
+    "ALL_MODULES",
     "AuthenticatedPrincipal",
     "AuthorityProvenanceError",
     "DepartmentAccessDenied",
@@ -58,8 +71,13 @@ __all__ = [
     "DepartmentGrant",
     "DepartmentGrantError",
     "GrantOutcome",
+    "ROLE_KIND_ADMIN",
+    "ROLE_KIND_AUDITOR",
+    "ROLE_KIND_STAFF",
+    "STAFF_ROLES",
     "SuiteSessionConfigError",
     "SuiteSessionPrincipal",
+    "StaffRole",
     "TRUSTED_AUTH_METHODS",
     "active_department_grants",
     "authorize_bearer_roles",
@@ -67,16 +85,20 @@ __all__ = [
     "authorize_trusted_header_roles",
     "department_grant_history",
     "enforce_trusted_proxy_source",
+    "get_role",
     "issue_suite_session_token",
     "load_trusted_header_auth_config",
     "parse_header_role_list",
     "parse_token_role_map",
     "record_department_grant",
+    "registry_as_json",
     "resolve_department_authority",
     "resolve_optional_bearer_roles",
     "resolve_optional_trusted_header_roles",
     "revoke_department_grant",
     "revoke_suite_session",
+    "role_allows_module",
+    "role_ids",
     "scope_model_context_chunks",
     "scope_search_results",
     "staff_key_gate",
