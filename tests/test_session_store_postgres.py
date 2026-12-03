@@ -1,9 +1,10 @@
 """PostgreSQL-backed tests for the durable shared staff-session store.
 
-These tests need a disposable real PostgreSQL. Point
-``TOWNLIGHT_CORE_SESSION_TEST_PG_URL`` at an empty database the test may upgrade
-and truncate. Without it the module skips with a clear reason (no Docker here).
-The database-free contract proof lives in ``test_session_store_unit.py``.
+These tests need a disposable real PostgreSQL, provided by the shared
+``tests._postgres_fixture.postgres_fixture`` (a Docker container, the hosted CI database, or a
+server named by ``TOWNLIGHT_CORE_TEST_LOCAL_PG_URL``). Without any of those the module skips
+with a clear reason. The database-free contract proof lives in
+``test_session_store_unit.py``.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 import sqlalchemy as sa
 
+from tests._postgres_fixture import postgres_fixture
 from townlight_core.auth.session_store import (
     StaffSessionGrant,
     StaffSessionStore,
@@ -21,17 +23,34 @@ from townlight_core.auth.session_store import (
 )
 from townlight_core.migrations.runner import upgrade_to_head
 
-PG_URL = os.environ.get("TOWNLIGHT_CORE_SESSION_TEST_PG_URL")
-
-pytestmark = pytest.mark.skipif(
-    not PG_URL,
-    reason=(
-        "TOWNLIGHT_CORE_SESSION_TEST_PG_URL is not set; these tests need a disposable "
-        "PostgreSQL database (no Docker here)"
-    ),
-)
-
 TABLE = "townlight_core_staff_sessions"
+
+
+def _postgres_available() -> bool:
+    if os.environ.get("TOWNLIGHT_CORE_TEST_DATABASE_URL") or os.environ.get(
+        "TOWNLIGHT_CORE_TEST_LOCAL_PG_URL"
+    ):
+        return True
+    try:
+        import docker  # type: ignore[import-untyped]
+        import testcontainers.postgres  # noqa: F401
+
+        docker.from_env().ping()
+        return True
+    except Exception:  # noqa: BLE001 - any import/daemon failure means "not available"
+        return False
+
+
+@pytest.fixture(scope="session")
+def pg_container():
+    if not _postgres_available():
+        pytest.skip(
+            "Docker daemon or testcontainers[postgres] not available and neither "
+            "TOWNLIGHT_CORE_TEST_DATABASE_URL nor TOWNLIGHT_CORE_TEST_LOCAL_PG_URL is set; "
+            "PostgreSQL tests require a disposable container or one of those variables"
+        )
+    with postgres_fixture("pgvector/pgvector:pg17") as pg:
+        yield pg
 
 
 def _grant(index: int = 0, **overrides) -> StaffSessionGrant:
@@ -46,9 +65,14 @@ def _grant(index: int = 0, **overrides) -> StaffSessionGrant:
 
 
 @pytest.fixture(scope="session")
-def engine():
+def database_url(pg_container):
+    return pg_container.get_connection_url()
+
+
+@pytest.fixture(scope="session")
+def engine(database_url):
     old_url = os.environ.get("DATABASE_URL")
-    os.environ["DATABASE_URL"] = PG_URL
+    os.environ["DATABASE_URL"] = database_url
     try:
         upgrade_to_head()
     finally:
@@ -56,7 +80,7 @@ def engine():
             os.environ.pop("DATABASE_URL", None)
         else:
             os.environ["DATABASE_URL"] = old_url
-    created = sa.create_engine(PG_URL, future=True)
+    created = sa.create_engine(database_url, future=True)
     try:
         yield created
     finally:
@@ -70,11 +94,11 @@ def store(engine):
     return StaffSessionStore(engine)
 
 
-def test_grant_survives_a_new_engine(engine, store) -> None:
+def test_grant_survives_a_new_engine(database_url, engine, store) -> None:
     grant = _grant(1)
     store.put(grant)
 
-    restarted = sa.create_engine(PG_URL, future=True)
+    restarted = sa.create_engine(database_url, future=True)
     try:
         found = StaffSessionStore(restarted).get(grant.digest, datetime.now(UTC))
     finally:
@@ -85,22 +109,22 @@ def test_grant_survives_a_new_engine(engine, store) -> None:
     assert found.role == grant.role
 
 
-def test_two_engines_see_the_same_grant(engine, store) -> None:
+def test_two_engines_see_the_same_grant(database_url, engine, store) -> None:
     grant = _grant(2)
     store.put(grant)
 
-    other = sa.create_engine(PG_URL, future=True)
+    other = sa.create_engine(database_url, future=True)
     try:
         assert StaffSessionStore(other).get(grant.digest, datetime.now(UTC)) is not None
     finally:
         other.dispose()
 
 
-def test_revoke_from_the_other_engine_hides_the_grant(engine, store) -> None:
+def test_revoke_from_the_other_engine_hides_the_grant(database_url, engine, store) -> None:
     grant = _grant(3)
     store.put(grant)
 
-    other = sa.create_engine(PG_URL, future=True)
+    other = sa.create_engine(database_url, future=True)
     try:
         assert StaffSessionStore(other).revoke(grant.digest, "admin@example.gov") is True
         assert StaffSessionStore(other).revoke(grant.digest, "admin@example.gov") is False
