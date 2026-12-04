@@ -119,6 +119,7 @@ def test_approve_binds_the_revision_hash(repository) -> None:
 
     assert approval["sha256"] == saved["sha256"]
     assert approval["actor_id"] == "approver-1"
+    assert approval["self_approved"] is False
     assert repository.current("library", "program-1")["approval"]["actor_id"] == "approver-1"
 
 
@@ -177,6 +178,21 @@ def test_self_approval_is_refused_by_default_and_allowed_when_configured(engine)
         actor_name="Author One",
     )
     assert approval["actor_id"] == "author-1"
+    assert approval["self_approved"] is True
+    with engine.connect() as connection:
+        stored = connection.execute(
+            sa.text(
+                "SELECT self_approved FROM townlight_core_source_approvals "
+                "WHERE scope_id = :scope_id AND identifier = :identifier "
+                "AND revision = :revision"
+            ),
+            {
+                "scope_id": "library",
+                "identifier": "program-1",
+                "revision": saved["revision"],
+            },
+        ).scalar_one()
+    assert stored is True
 
 
 def test_update_of_a_revision_row_is_refused_by_the_trigger(engine, repository) -> None:

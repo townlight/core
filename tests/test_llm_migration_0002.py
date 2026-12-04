@@ -29,7 +29,7 @@ from townlight_core.migrations.versions.townlight_core_0001_baseline_v1 import (
     _SHARED_TABLE_ORDER,
 )
 
-EXPECTED_HEAD = "townlight_core_0012"
+EXPECTED_HEAD = "townlight_core_0013"
 
 _ALEMBIC_INI = Path(townlight_core.__file__).parent / "migrations" / "alembic.ini"
 
