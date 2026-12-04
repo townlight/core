@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -32,6 +33,8 @@ MAX_ACTOR_ID = 128
 MAX_ACTOR_NAME = 200
 MAX_TARGET_KIND = 40
 MAX_TARGET_ID = 200
+
+logger = logging.getLogger(__name__)
 
 
 def canonical_json(value: dict[str, Any]) -> str:
@@ -243,11 +246,14 @@ class SourceApprovalRepository:
                 raise Conflict(
                     f"revision {revision} of {scope_id!r}/{identifier!r} is already approved"
                 )
+            self_approved = actor_id == stored["author_id"]
             approved_at = connection.execute(
                 text(
                     "INSERT INTO townlight_core_source_approvals "
-                    "(scope_id, identifier, revision, actor_id, actor_name, sha256) "
-                    "VALUES (:scope_id, :identifier, :revision, :actor_id, :actor_name, :sha256) "
+                    "(scope_id, identifier, revision, actor_id, actor_name, sha256, "
+                    "self_approved) "
+                    "VALUES (:scope_id, :identifier, :revision, :actor_id, :actor_name, "
+                    ":sha256, :self_approved) "
                     "RETURNING approved_at"
                 ),
                 {
@@ -257,8 +263,24 @@ class SourceApprovalRepository:
                     "actor_id": actor_id,
                     "actor_name": actor_name,
                     "sha256": stored["sha256"],
+                    "self_approved": self_approved,
                 },
             ).scalar_one()
+        if self_approved:
+            logger.warning(
+                "self-approval recorded: %r approved their own revision %s of %r/%r",
+                actor_id,
+                revision,
+                scope_id,
+                identifier,
+                extra={
+                    "scope_id": scope_id,
+                    "identifier": identifier,
+                    "revision": revision,
+                    "actor_id": actor_id,
+                    "event": "self_approval",
+                },
+            )
         return {
             "scope_id": scope_id,
             "identifier": identifier,
@@ -267,6 +289,7 @@ class SourceApprovalRepository:
             "actor_name": actor_name,
             "approved_at": approved_at,
             "sha256": stored["sha256"],
+            "self_approved": self_approved,
         }
 
     def link(
