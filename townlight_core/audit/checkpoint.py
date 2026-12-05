@@ -68,6 +68,36 @@ def _chain_scope(chain: AuditHashChain | list[AuditEvent] | tuple[AuditEvent, ..
     return None
 
 
+def _require_payload_time_zone(value: Any) -> None:
+    """Refuse a checkpoint ``created_at`` that has no time zone.
+
+    ``make_checkpoint`` stores ``created_at`` as an ISO 8601 string, so both a
+    ``datetime`` and a string payload value are accepted here; the string is
+    parsed only to check its offset and the payload bytes are never rewritten.
+    """
+
+    message = "checkpoint created_at must include a time zone (e.g. tzinfo=UTC)"
+    if isinstance(value, datetime):
+        try:
+            _require_timezone(value)
+        except ValueError as exc:
+            raise ValueError(message) from exc
+    elif isinstance(value, str):
+        text = value.strip()
+        if text.endswith("Z"):
+            text = text[:-1] + "+00:00"
+        try:
+            parsed = datetime.fromisoformat(text)
+        except ValueError as exc:
+            raise ValueError(
+                "checkpoint created_at must be an ISO 8601 timestamp"
+            ) from exc
+        try:
+            _require_timezone(parsed)
+        except ValueError as exc:
+            raise ValueError(message) from exc
+
+
 def _key_id_for_public_key(public_key: Ed25519PublicKey) -> str:
     raw = public_key.public_bytes(
         encoding=serialization.Encoding.Raw,
@@ -83,7 +113,12 @@ def make_checkpoint(
 ) -> dict[str, Any]:
     """Build the unsigned checkpoint payload for ``chain``."""
 
-    _require_timezone(created_at)
+    try:
+        _require_timezone(created_at)
+    except ValueError as exc:
+        raise ValueError(
+            "checkpoint created_at must include a time zone (e.g. tzinfo=UTC)"
+        ) from exc
     events = _chain_events(chain)
     head_hash = events[-1].current_hash if events else ZERO_HASH
     return {
@@ -105,6 +140,7 @@ def sign_checkpoint(
         raise TypeError("private_key must be an Ed25519PrivateKey")
     if "format" not in payload:
         raise ValueError("checkpoint payload must include a 'format' field")
+    _require_payload_time_zone(payload.get("created_at"))
     message = _canonical_json(payload).encode("utf-8")
     signature = private_key.sign(message)
     return SignedCheckpoint(
@@ -118,6 +154,8 @@ def verify_checkpoint(
     signed: SignedCheckpoint,
     public_key: Ed25519PublicKey,
     chain: AuditHashChain | list[AuditEvent] | tuple[AuditEvent, ...] | None = None,
+    *,
+    require_full_chain: bool = False,
 ) -> None:
     """Verify a signed checkpoint or raise :class:`CheckpointVerificationError`."""
 
@@ -155,6 +193,16 @@ def verify_checkpoint(
         return
 
     events = _chain_events(chain)
+
+    payload_chain_id = signed.payload.get("chain_id")
+    chain_scope = _chain_scope(chain)
+    if payload_chain_id is not None and chain_scope is not None:
+        if str(payload_chain_id) != chain_scope:
+            raise CheckpointVerificationError(
+                f"checkpoint is for chain {payload_chain_id!r}, "
+                f"not {chain_scope!r}"
+            )
+
     entry_count = signed.payload.get("entry_count")
     head_hash = signed.payload.get("head_hash")
     if not isinstance(entry_count, int) or entry_count < 0:
@@ -162,6 +210,11 @@ def verify_checkpoint(
     if entry_count > len(events):
         raise CheckpointVerificationError(
             f"chain has {len(events)} entries but checkpoint covers {entry_count}"
+        )
+    if require_full_chain and entry_count != len(events):
+        raise CheckpointVerificationError(
+            f"checkpoint covers {entry_count} of {len(events)} entries; "
+            "a full-chain checkpoint is required"
         )
 
     covered = events[:entry_count]

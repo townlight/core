@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import base64
 import hashlib
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from pydantic import ValidationError
 
 from townlight_core.audit.checkpoint import generate_keypair
 from townlight_core.connectors.signed_manifest import (
@@ -215,6 +216,40 @@ def test_sign_manifest_hashes_files_from_base_path(tmp_path) -> None:
 
     assert manifest.files[0].sha256 == _sha256(b"<html></html>")
     _verify(manifest, {manifest.key_id: public_key}, base_path=tmp_path)
+
+
+def test_naive_created_at_is_refused_by_manifest_model() -> None:
+    with pytest.raises(ValidationError, match="time zone"):
+        SignedPublicationManifest(
+            city_id="longmont",
+            stream="meetings",
+            revision="rev-1",
+            sequence=1,
+            created_at=datetime(2026, 12, 3, 12, 0),
+            files=[PublicationFile(path="index.html", sha256=_sha256(b"<html></html>"))],
+            key_id="0123456789abcdef",
+            signature="",
+        )
+
+
+def test_naive_created_at_is_refused_by_sign_manifest() -> None:
+    private_key, _ = generate_keypair()
+
+    with pytest.raises(ValueError, match="time zone"):
+        _signed(private_key, created_at=datetime(2026, 12, 3, 12, 0))
+
+
+def test_same_instant_in_two_zones_signs_identical_bytes() -> None:
+    private_key, _ = generate_keypair()
+    instant = datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
+
+    in_utc = _signed(private_key, created_at=instant)
+    in_plus_five = _signed(
+        private_key, created_at=instant.astimezone(timezone(timedelta(hours=5)))
+    )
+
+    assert in_utc.created_at == in_plus_five.created_at
+    assert in_utc.signature == in_plus_five.signature
 
 
 def test_key_ring_revoking_unknown_key_raises() -> None:

@@ -91,6 +91,15 @@ class SignedPublicationManifest(BaseModel):
     key_id: str = Field(min_length=16, max_length=16)
     signature: str
 
+    @field_validator("created_at")
+    @classmethod
+    def _validate_created_at(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError(
+                "created_at must include a time zone (e.g. tzinfo=UTC)"
+            )
+        return value
+
     @field_validator("format")
     @classmethod
     def _validate_format(cls, value: str) -> str:
@@ -165,7 +174,12 @@ def sign_manifest(
 
     if created_at is None:
         created_at = datetime.now(UTC)
-    _require_timezone(created_at)
+    try:
+        _require_timezone(created_at)
+    except ValueError as exc:
+        raise ValueError(
+            "manifest created_at must include a time zone (e.g. tzinfo=UTC)"
+        ) from exc
 
     unsigned = SignedPublicationManifest(
         city_id=city_id,

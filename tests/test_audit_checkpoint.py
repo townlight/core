@@ -145,6 +145,89 @@ def test_unencrypted_private_pem_is_refused() -> None:
         private_key_from_pem(unencrypted, "irrelevant")
 
 
+class _ScopedEvents(list):
+    """A list of audit events carrying a chain scope, as a durable chain does."""
+
+    def __init__(self, events: list, chain_id: str) -> None:
+        super().__init__(events)
+        self.chain_id = chain_id
+
+
+def test_checkpoint_for_another_chain_id_fails_verification() -> None:
+    private_key, public_key = generate_keypair()
+    chain = _ScopedEvents(list(_chain(2).events), "chain-a")
+    signed = sign_checkpoint(make_checkpoint(chain, created_at=_CREATED_AT), private_key)
+
+    other = _ScopedEvents(list(_chain(2).events), "chain-b")
+    with pytest.raises(CheckpointVerificationError, match="chain"):
+        verify_checkpoint(signed, public_key, chain=other)
+
+
+def test_require_full_chain_rejects_prefix() -> None:
+    private_key, public_key = generate_keypair()
+    chain = _chain(2)
+    signed = sign_checkpoint(make_checkpoint(chain, created_at=_CREATED_AT), private_key)
+
+    chain.record_event(
+        actor=_actor(),
+        action="appended",
+        subject=_subject(),
+        source_module="records",
+        timestamp=_CREATED_AT + timedelta(minutes=10),
+    )
+
+    with pytest.raises(CheckpointVerificationError, match="full-chain"):
+        verify_checkpoint(signed, public_key, chain=chain, require_full_chain=True)
+
+
+def test_require_full_chain_accepts_full_chain() -> None:
+    private_key, public_key = generate_keypair()
+    chain = _chain(3)
+    signed = sign_checkpoint(make_checkpoint(chain, created_at=_CREATED_AT), private_key)
+
+    verify_checkpoint(signed, public_key, chain=chain, require_full_chain=True)
+
+
+def test_default_accepts_prefix_of_growing_chain() -> None:
+    private_key, public_key = generate_keypair()
+    chain = _chain(2)
+    signed = sign_checkpoint(make_checkpoint(chain, created_at=_CREATED_AT), private_key)
+
+    chain.record_event(
+        actor=_actor(),
+        action="appended",
+        subject=_subject(),
+        source_module="records",
+        timestamp=_CREATED_AT + timedelta(minutes=10),
+    )
+
+    verify_checkpoint(signed, public_key, chain=chain, require_full_chain=False)
+
+
+def test_naive_created_at_is_refused_by_make_checkpoint() -> None:
+    naive = datetime(2026, 12, 3, 12, 0)
+    with pytest.raises(ValueError, match="time zone"):
+        make_checkpoint(_chain(1), created_at=naive)
+
+
+def test_naive_created_at_is_refused_by_sign_checkpoint() -> None:
+    private_key, _ = generate_keypair()
+    payload = make_checkpoint(_chain(1), created_at=_CREATED_AT)
+    payload["created_at"] = datetime(2026, 12, 3, 12, 0)
+
+    with pytest.raises(ValueError, match="time zone"):
+        sign_checkpoint(payload, private_key)
+
+
+def test_naive_created_at_string_is_refused_by_sign_checkpoint() -> None:
+    private_key, _ = generate_keypair()
+    payload = make_checkpoint(_chain(1), created_at=_CREATED_AT)
+    payload["created_at"] = "2026-12-03T12:00:00"
+
+    with pytest.raises(ValueError, match="time zone"):
+        sign_checkpoint(payload, private_key)
+
+
 def test_private_key_to_pem_requires_password() -> None:
     private_key, _ = generate_keypair()
 
