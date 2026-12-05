@@ -85,6 +85,38 @@ def test_provenance_bundle_manifest_includes_sources_and_documents() -> None:
     assert manifest["documents"][0]["source"]["citation_locator"]["parcel_id"] == "42"
 
 
+def test_sensitivity_label_accepts_only_known_classes_or_none() -> None:
+    base = {
+        "source_id": "src-sens",
+        "kind": SourceKind.RECORD,
+        "title": "Sensitivity Check",
+    }
+
+    assert SourceReference(**base, sensitivity_label="restricted").sensitivity_label == "restricted"
+    assert SourceReference(**base, sensitivity_label=None).sensitivity_label is None
+    assert SourceReference(**base).sensitivity_label is None
+
+    with pytest.raises(ValueError):
+        SourceReference(**base, sensitivity_label="secret-ish")
+
+
+def test_document_sensitivity_label_accepts_only_known_classes_or_none() -> None:
+    source = SourceReference(
+        source_id="src-doc-sens",
+        kind=SourceKind.DOCUMENT,
+        title="Doc Sensitivity Check",
+    )
+    base = {"document_id": "doc-sens", "title": "Doc Sensitivity", "source": source}
+
+    assert DocumentMetadata(**base, sensitivity_label="confidential").sensitivity_label == (
+        "confidential"
+    )
+    assert DocumentMetadata(**base, sensitivity_label=None).sensitivity_label is None
+
+    with pytest.raises(ValueError):
+        DocumentMetadata(**base, sensitivity_label="secret-ish")
+
+
 def test_provenance_models_reject_naive_timestamps() -> None:
     with pytest.raises(ValueError, match="timezone-aware"):
         SourceReference(

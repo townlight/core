@@ -54,6 +54,7 @@ dependencies = [
     "pydantic-settings>=2.13.0",
     "fastapi-users[sqlalchemy]>=15.0.0",
     "python-jose[cryptography]>=3.5.0",
+    "cryptography>=42",
     "passlib[bcrypt]>=1.7.4",
     "celery>=5.6.0",
     "croniter>=2.0.0",
