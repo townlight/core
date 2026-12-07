@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from packaging.version import InvalidVersion, Version
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from townlight_core.auth.roles import role_ids
 from townlight_core.platform.modules import MODULE_ID_PATTERN, SLUG_PATTERN
 
 ROUTE_PATH_PATTERN = r"^/[a-z0-9/_:-]*$"
@@ -78,7 +79,7 @@ class ModuleSpec(BaseModel):
     version: str = "0.1.0"
     townlight_core_min_version: str = "1.3.0.dev1"
     permission_key: str | None = Field(default=None, pattern=SLUG_PATTERN)
-    staff_roles: tuple[str, ...] = ("staff",)
+    staff_roles: tuple[str, ...] = ("city-staff",)
     route_path: str | None = Field(default=None, pattern=ROUTE_PATH_PATTERN)
 
     @field_validator("name", "description")
@@ -96,6 +97,9 @@ class ModuleSpec(BaseModel):
         for role in value:
             if not re.fullmatch(SLUG_PATTERN, role):
                 raise ValueError(f"role {role!r} is not a lower-case role id")
+        # Pydantic wraps this ValueError in ValidationError, which still refuses the
+        # unknown role and carries the message naming every valid id.
+        assert_known_staff_roles(value)
         return value
 
     @model_validator(mode="after")
@@ -134,6 +138,24 @@ class ModuleSpec(BaseModel):
     @property
     def baseline_revision(self) -> str:
         return f"{self.package_name}_0001_baseline"
+
+
+def assert_known_staff_roles(roles: tuple[str, ...]) -> tuple[str, ...]:
+    """Refuse any role id that is not in the S1 staff role registry.
+
+    The generated module's manifest and staff surface name roles by id; a role
+    the registry does not know would admit a token no other Townlight runtime can
+    resolve. The error names every valid id so the caller can correct the call.
+    """
+
+    valid = role_ids()
+    unknown = [role for role in roles if role not in valid]
+    if unknown:
+        raise InvalidModuleSpecError(
+            f"unknown staff role(s) {', '.join(map(repr, unknown))}; "
+            f"valid role ids are: {', '.join(valid)}"
+        )
+    return roles
 
 
 def assert_admissible_module_id(module_id: str) -> str:

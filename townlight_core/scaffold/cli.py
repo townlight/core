@@ -22,6 +22,7 @@ from townlight_core.scaffold.project import (
     generate_module_project,
     plan_module_project,
 )
+from townlight_core.scaffold.slices import slice_lines_for
 from townlight_core.scaffold.spec import (
     ModuleSpec,
     ScaffoldError,
@@ -54,7 +55,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--staff-role",
         action="append",
         default=None,
-        help="Staff role admitted by the module route (repeatable).",
+        help=(
+            "Staff role admitted by the module route (repeatable). Must be an id from "
+            "townlight_core.auth.roles; defaults to city-staff."
+        ),
     )
     generate.add_argument("--route-path", default=None, help="Staff route prefix, e.g. /notes.")
     generate.add_argument(
@@ -108,6 +112,15 @@ def _plan_payload(plan: ProjectPlan) -> dict[str, object]:
         "files": [
             {"path": item.relative_path, "bytes": item.size_bytes} for item in plan.files
         ],
+        "slice_lines": [
+            {
+                "number": line.number,
+                "title": line.title,
+                "kind": line.kind,
+                "paths": list(line.paths),
+            }
+            for line in plan.slice_lines
+        ],
     }
 
 
@@ -132,7 +145,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_REFUSED
 
     if args.command == "plan":
-        print(json.dumps(_plan_payload(plan_module_project(spec)), indent=2))
+        try:
+            plan = plan_module_project(spec)
+        except ScaffoldError as exc:
+            _print_refusal(str(exc))
+            return EXIT_REFUSED
+        print(json.dumps(_plan_payload(plan), indent=2))
         return EXIT_OK
 
     try:
@@ -149,6 +167,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         "project_root": str(result.project_root),
         "dry_run": result.dry_run,
         "created": list(result.created),
+        "slice_lines": [
+            {
+                "number": line.number,
+                "title": line.title,
+                "kind": line.kind,
+                "paths": list(line.paths),
+            }
+            for line in slice_lines_for(spec)
+        ],
     }
     print(json.dumps(payload, indent=2))
     return EXIT_OK

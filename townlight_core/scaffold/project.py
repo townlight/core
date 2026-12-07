@@ -16,6 +16,12 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
+from townlight_core.scaffold.slices import (
+    SliceLine,
+    answer_key_placeholder,
+    render_slice_md,
+    slice_lines_for,
+)
 from townlight_core.scaffold.spec import (
     InvalidModuleSpecError,
     ModuleSpec,
@@ -23,6 +29,7 @@ from townlight_core.scaffold.spec import (
     ScaffoldOptions,
     TargetExistsError,
     UnsafeTargetError,
+    assert_known_staff_roles,
 )
 
 CODE_SPDX = "# SPDX-License-Identifier: Apache-2.0"
@@ -47,6 +54,7 @@ class ProjectPlan:
     spec: ModuleSpec
     project_root_name: str
     files: tuple[PlannedFile, ...] = field(default_factory=tuple)
+    slice_lines: tuple[SliceLine, ...] = field(default_factory=tuple)
 
     @property
     def relative_paths(self) -> tuple[str, ...]:
@@ -482,6 +490,10 @@ def _roles_tuple_text(spec: ModuleSpec) -> str:
 def plan_module_project(spec: ModuleSpec) -> ProjectPlan:
     """Return the complete file plan for ``spec`` without touching the filesystem."""
 
+    # Re-checked here, not only in the model validator, so a spec built around
+    # validation still cannot produce a project naming an unregistered role.
+    assert_known_staff_roles(spec.staff_roles)
+
     rendered = {
         "spdx": CODE_SPDX,
         "module_id": spec.module_id,
@@ -538,9 +550,16 @@ def plan_module_project(spec: ModuleSpec) -> ProjectPlan:
         ),
         PlannedFile("README.md", _README.format(**rendered)),
         PlannedFile(".gitignore", _GITIGNORE),
+        PlannedFile("slice/SLICE.md", render_slice_md(spec)),
+        PlannedFile("slice/answer-key/PLACEHOLDER.md", answer_key_placeholder()),
     ]
 
-    plan = ProjectPlan(spec=spec, project_root_name=spec.module_id, files=tuple(files))
+    plan = ProjectPlan(
+        spec=spec,
+        project_root_name=spec.module_id,
+        files=tuple(files),
+        slice_lines=slice_lines_for(spec),
+    )
     _assert_contained(plan)
     _assert_manifest_valid(spec)
     return plan

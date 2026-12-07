@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import py_compile
 import re
 import subprocess
 import sys
@@ -21,6 +22,7 @@ import pytest
 from pydantic import ValidationError
 
 import townlight_core.scaffold
+from townlight_core.auth.roles import role_ids
 from townlight_core.platform import ModuleManifest, build_module_registry, validate_windows_local_manifest
 from townlight_core.scaffold import (
     InvalidModuleSpecError,
@@ -29,9 +31,11 @@ from townlight_core.scaffold import (
     ScaffoldOptions,
     TargetExistsError,
     UnsafeTargetError,
+    assert_known_staff_roles,
     generate_module_project,
     plan_module_project,
 )
+from townlight_core.scaffold.slices import SLICE_LINES
 
 CORE_ROOT = Path(__file__).resolve().parents[1]
 SYNTHETIC_SPEC = {
@@ -40,7 +44,7 @@ SYNTHETIC_SPEC = {
     "description": "Synthetic module used to prove the generator contract.",
     "version": "0.1.0",
     "townlight_core_min_version": "1.3.0.dev1",
-    "staff_roles": ("notes_editor",),
+    "staff_roles": ("librarian",),
     "route_path": "/notes",
 }
 
@@ -188,7 +192,7 @@ manifest = load_manifest()
 app = create_app()
 os.environ.pop(TOKEN_ROLES_ENV_VAR, None)
 unconfigured = TestClient(app).get("/notes").status_code
-os.environ[TOKEN_ROLES_ENV_VAR] = '{"synthetic-runner-token": "notes_editor"}'
+os.environ[TOKEN_ROLES_ENV_VAR] = '{"synthetic-runner-token": "librarian"}'
 client = TestClient(app)
 anonymous = client.get("/notes").status_code
 unknown = client.get("/notes", headers={"Authorization": "Bearer nope"}).status_code
@@ -221,7 +225,7 @@ print(json.dumps({
     assert payload["anonymous"] == 401
     assert payload["unknown"] == 401
     assert payload["admitted_status"] == 200
-    assert payload["admitted_body"]["roles"] == ["notes_editor"]
+    assert payload["admitted_body"]["roles"] == ["librarian"]
     assert payload["health"] == {"module_id": "civicnotes", "status": "ok"}
 
 
@@ -341,7 +345,7 @@ def test_cli_reports_refusal_and_creates_project(tmp_path: Path) -> None:
             "--description",
             "Synthetic module used to prove the CLI contract.",
             "--staff-role",
-            "notes_editor",
+            "librarian",
             "--route-path",
             "/notes",
             "--target",
@@ -381,3 +385,136 @@ def test_cli_reports_refusal_and_creates_project(tmp_path: Path) -> None:
     assert bad.returncode == 2
     assert "refused" in bad.stderr.lower()
     assert not (tmp_path / "escape").exists()
+
+
+PLAN_4_1_TITLES = [
+    "Module library: tables, migrations, rules.",
+    "Runtime file in townlight_runtime (*_staff.py or bridge).",
+    "Rust client and typed commands.",
+    "Screens: staff, and resident where the row needs one.",
+    "Roles and department scope.",
+    "Workstation route in the one shared allow-list.",
+    "Audit write on every state change.",
+    "Backup inventory entry, and a restore check.",
+    "Manual page.",
+    "Installed case in the shared harness, with an answer key.",
+]
+
+
+def test_plan_lists_exactly_the_ten_slice_lines_numbered_1_to_10() -> None:
+    plan = plan_module_project(make_spec())
+
+    assert len(plan.slice_lines) == len(SLICE_LINES) == 10
+    assert [line.number for line in plan.slice_lines] == list(range(1, 11))
+    assert [line.title for line in plan.slice_lines] == PLAN_4_1_TITLES
+    # Lines 1 and 9 are the generated skeleton and the manual page; the rest
+    # are edits to shared townlight files.
+    assert [line.kind for line in plan.slice_lines] == (
+        ["generated"] + ["shared-edit"] * 7 + ["generated", "shared-edit"]
+    )
+    assert all(line.paths for line in plan.slice_lines)
+    assert any("civicnotes_staff.py" in path for path in plan.slice_lines[1].paths)
+
+
+def test_default_staff_role_is_registered_and_unknown_roles_are_refused() -> None:
+    default_spec = ModuleSpec(
+        module_id="civicnotes",
+        name="CivicNotes (synthetic)",
+        description="Synthetic module used to prove the generator contract.",
+    )
+    assert default_spec.staff_roles == ("city-staff",)
+    assert set(default_spec.staff_roles) <= set(role_ids())
+
+    with pytest.raises(ValidationError, match="valid role ids"):
+        make_spec(staff_roles=("staff",))
+    with pytest.raises(ValidationError, match="valid role ids"):
+        make_spec(staff_roles=("librarian", "not-a-real-role"))
+
+    # The plan repeats the check and raises the scaffold error directly, naming
+    # the valid ids, so nothing can be written from an unchecked spec.
+    with pytest.raises(InvalidModuleSpecError, match="city-staff"):
+        assert_known_staff_roles(("not-a-real-role",))
+
+
+def test_slice_checklist_and_answer_key_placeholder_are_planned_and_written(
+    tmp_path: Path,
+) -> None:
+    plan = plan_module_project(make_spec())
+    planned = set(plan.relative_paths)
+    assert "slice/SLICE.md" in planned
+    assert "slice/answer-key/PLACEHOLDER.md" in planned
+
+    result = generate_module_project(make_spec(), tmp_path)
+    slice_md = (result.project_root / "slice/SLICE.md").read_text(encoding="utf-8")
+    placeholder = (result.project_root / "slice/answer-key/PLACEHOLDER.md").read_text(
+        encoding="utf-8"
+    )
+
+    for number, title in enumerate(PLAN_4_1_TITLES, start=1):
+        assert f"## {number}. {title}" in slice_md
+    assert "townlight_runtime/workstation_routes.py" in slice_md
+    assert "department_audit.py" in slice_md
+    assert "not part of the generated project" in placeholder
+    assert "no key content" in placeholder
+
+
+def test_every_generated_python_file_compiles(tmp_path: Path) -> None:
+    result = generate_module_project(make_spec(), tmp_path)
+    sources = sorted(result.project_root.rglob("*.py"))
+
+    assert sources
+    for source in sources:
+        py_compile.compile(str(source), doraise=True)
+
+
+def test_plan_and_dry_run_json_carry_the_ten_slice_lines(tmp_path: Path) -> None:
+    plan_run = subprocess.run(
+        [
+            sys.executable,
+            "-X",
+            "utf8",
+            "-m",
+            "townlight_core.scaffold",
+            "plan",
+            "civicnotes",
+            "--name",
+            "CivicNotes (synthetic)",
+            "--description",
+            "Synthetic module used to prove the CLI contract.",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        cwd=str(CORE_ROOT),
+        check=False,
+    )
+    assert plan_run.returncode == 0, plan_run.stderr
+    assert len(json.loads(plan_run.stdout)["slice_lines"]) == 10
+
+    dry_run = subprocess.run(
+        [
+            sys.executable,
+            "-X",
+            "utf8",
+            "-m",
+            "townlight_core.scaffold",
+            "generate",
+            "civicnotes",
+            "--name",
+            "CivicNotes (synthetic)",
+            "--description",
+            "Synthetic module used to prove the CLI contract.",
+            "--dry-run",
+            "--target",
+            str(tmp_path),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        cwd=str(CORE_ROOT),
+        check=False,
+    )
+    assert dry_run.returncode == 0, dry_run.stderr
+    payload = json.loads(dry_run.stdout)
+    assert [line["number"] for line in payload["slice_lines"]] == list(range(1, 11))
+    assert not (tmp_path / "civicnotes").exists()

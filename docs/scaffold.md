@@ -16,6 +16,8 @@ ADR-0007 records the contract; ADR-0003 remains the historical deferral.
 | `migrations/versions/<rev>_0001_baseline.py` | Additive baseline; `down_revision = None`; downgrade drops only the tables it created. |
 | `tests/test_<package>_contract.py` | Manifest, fail-closed auth and admitted-role checks. |
 | `docs/module.md`, `README.md`, `.gitignore` | The module contract, auth and migration rules. |
+| `slice/SLICE.md` | The ten slice lines from plan section 4.1: what this project already has and the exact shared `townlight` files each remaining line edits. |
+| `slice/answer-key/PLACEHOLDER.md` | Marks where the installed case's answer key belongs; it is written separately by the key writer and contains no key content. |
 
 ## CLI
 
@@ -26,6 +28,14 @@ python -m townlight_core.scaffold generate notes --name "Notes" --description ".
 
 `generate` refuses an existing directory, an unsafe module id, or a non-directory target and
 exits `2` with a `refused: ...` line on stderr. `--dry-run` prints the plan and writes nothing.
+Both `plan` and `generate --dry-run` print the ten slice lines as `slice_lines`; the `plan` JSON
+also lists every planned file.
+
+## Roles
+
+Every `--staff-role` id must be in the S1 staff role registry
+(`townlight_core.auth.roles.role_ids()`). The default is `city-staff`. An unknown id is refused
+with `InvalidModuleSpecError` naming every valid id; it is never silently rewritten.
 
 ## What the generated app does about credentials
 
