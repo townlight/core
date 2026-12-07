@@ -23,6 +23,7 @@ from townlight_core.scaffold.project import (
     generate_module_project,
     plan_module_project,
 )
+from townlight_core.scaffold.slices import SLICE_LINES, SliceLine, slice_lines_for
 from townlight_core.scaffold.spec import (
     InvalidModuleSpecError,
     ModuleSpec,
@@ -31,6 +32,7 @@ from townlight_core.scaffold.spec import (
     ScaffoldOptions,
     TargetExistsError,
     UnsafeTargetError,
+    assert_known_staff_roles,
 )
 
 __all__ = [
@@ -41,11 +43,15 @@ __all__ = [
     "PathContainmentError",
     "PlannedFile",
     "ProjectPlan",
+    "SLICE_LINES",
     "ScaffoldError",
     "ScaffoldOptions",
+    "SliceLine",
     "TargetExistsError",
     "UnsafeTargetError",
+    "assert_known_staff_roles",
     "generate_module_project",
     "main",
     "plan_module_project",
+    "slice_lines_for",
 ]
