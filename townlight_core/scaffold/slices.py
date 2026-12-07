@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from townlight_core.scaffold.snippets import snippet_paths_for_line
 from townlight_core.scaffold.spec import ModuleSpec
 
 SLICE_LINE_KIND_GENERATED = "generated"
@@ -202,7 +203,8 @@ def slice_lines_for(spec: ModuleSpec) -> tuple[SliceLine, ...]:
             number=line.number,
             title=line.title,
             kind=line.kind,
-            paths=tuple(path.format(**values) for path in line.paths),
+            paths=tuple(path.format(**values) for path in line.paths)
+            + snippet_paths_for_line(spec, line.number),
             note=line.note.format(**values),
         )
         for line in SLICE_LINES
@@ -240,6 +242,13 @@ def render_slice_md(spec: ModuleSpec) -> str:
         lines.append(f"\n## {line.number}. {line.title}\n\n")
         lines.append(f"**Kind:** `{line.kind}`\n\n")
         lines.append("**Files:** " + ", ".join(f"`{path}`" for path in line.paths) + "\n\n")
+        snippets = snippet_paths_for_line(spec, line.number)
+        if snippets:
+            lines.append(
+                "**Copy-ready snippet (paste into `townlight`):** "
+                + ", ".join(f"`{path}`" for path in snippets)
+                + "\n\n"
+            )
         lines.append(line.note + "\n")
     return "".join(lines)
 

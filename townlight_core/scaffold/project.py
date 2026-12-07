@@ -22,6 +22,7 @@ from townlight_core.scaffold.slices import (
     render_slice_md,
     slice_lines_for,
 )
+from townlight_core.scaffold.snippets import render_snippets
 from townlight_core.scaffold.spec import (
     InvalidModuleSpecError,
     ModuleSpec,
@@ -553,6 +554,10 @@ def plan_module_project(spec: ModuleSpec) -> ProjectPlan:
         PlannedFile("slice/SLICE.md", render_slice_md(spec)),
         PlannedFile("slice/answer-key/PLACEHOLDER.md", answer_key_placeholder()),
     ]
+    files.extend(
+        PlannedFile(relative_path, content)
+        for relative_path, content in sorted(render_snippets(spec).items())
+    )
 
     plan = ProjectPlan(
         spec=spec,
