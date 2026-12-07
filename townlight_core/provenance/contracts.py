@@ -23,18 +23,16 @@ def _require_timezone(value: datetime) -> datetime:
 
 
 class SensitivityClass(StrEnum):
-    """Closed set of record sensitivity classes."""
+    """Named sensitivity classes for new code.
+
+    ``sensitivity_label`` remains free text so existing systems keep any
+    label they already store.
+    """
 
     PUBLIC = "public"
     INTERNAL = "internal"
     CONFIDENTIAL = "confidential"
     RESTRICTED = "restricted"
-
-
-def _validate_sensitivity_label(value: str | None) -> str | None:
-    if value is None:
-        return None
-    return SensitivityClass(value)
 
 
 class SourceKind(StrEnum):
@@ -92,11 +90,6 @@ class SourceReference(BaseModel):
     def _captured_at_must_be_aware(cls, value: datetime) -> datetime:
         return _require_timezone(value)
 
-    @field_validator("sensitivity_label")
-    @classmethod
-    def _sensitivity_label_must_be_known(cls, value: str | None) -> str | None:
-        return _validate_sensitivity_label(value)
-
 
 class DocumentMetadata(BaseModel):
     """Document-level descriptive metadata for export manifests."""
@@ -119,11 +112,6 @@ class DocumentMetadata(BaseModel):
         if value is None:
             return value
         return _require_timezone(value)
-
-    @field_validator("sensitivity_label")
-    @classmethod
-    def _sensitivity_label_must_be_known(cls, value: str | None) -> str | None:
-        return _validate_sensitivity_label(value)
 
 
 class ProvenanceBundle(BaseModel):
