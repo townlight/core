@@ -16,7 +16,7 @@ Townlight Core is a library, not an end-user application.
 
 from __future__ import annotations
 
-__version__ = "1.3.0.dev2"
+__version__ = "1.3.0.dev3"
 
 from townlight_core.audit import (
     AuditActor,

@@ -16,6 +16,20 @@ ADR-0007 records the contract; ADR-0003 remains the historical deferral.
 | `migrations/versions/<rev>_0001_baseline.py` | Additive baseline; `down_revision = None`; downgrade drops only the tables it created. |
 | `tests/test_<package>_contract.py` | Manifest, fail-closed auth and admitted-role checks. |
 | `docs/module.md`, `README.md`, `.gitignore` | The module contract, auth and migration rules. |
+| `slice/SLICE.md` | The ten slice lines from plan section 4.1: what this project already has and the exact shared `townlight` files each remaining line edits. |
+| `slice/answer-key/PLACEHOLDER.md` | Marks where the installed case's answer key belongs; it is written separately by the key writer and contains no key content. |
+| `slice/townlight/runtime/<package>_staff.py` | Copy-ready FastAPI router for the runtime file (lines 2 and 7), with the same actor gate and role policy as `library_staff.py` and an audit call on the write route. |
+| `slice/townlight/rust/<package>_client.rs` | Copy-ready base constant, typed request enum and planner for the Rust client (line 3). |
+| `slice/townlight/desktop/<module>/view.ts` | Copy-ready `create<Name>View` staff screen stub (line 4) that calls `<package>_request`. |
+| `slice/townlight/workstation_routes_rows.py` | Copy-ready `DEPARTMENT_ROUTES` rows for the one shared allow-list (line 6); compiles on its own. |
+| `slice/townlight/store-inventory-row.md` | Store-inventory row and `backup_hooks` example (line 8) with a clearly marked path placeholder. |
+| `slice/townlight/installed/<module>-case.mjs` | Empty installed-case skeleton for the shared harness (line 10); contains no answer-key content and points at `slice/answer-key/PLACEHOLDER.md`. |
+
+The snippets are text for a person to paste into the shared `townlight` repository. The
+generated package never imports them, and the generator still writes only inside the new
+project. Core's tests compile the `.py` snippets and check the auth, prefix, role and token
+rules. **The Rust and TypeScript snippets are not checked by Core tests**: Core has no Rust
+or TypeScript toolchain in its test environment.
 
 ## CLI
 
@@ -26,6 +40,14 @@ python -m townlight_core.scaffold generate notes --name "Notes" --description ".
 
 `generate` refuses an existing directory, an unsafe module id, or a non-directory target and
 exits `2` with a `refused: ...` line on stderr. `--dry-run` prints the plan and writes nothing.
+Both `plan` and `generate --dry-run` print the ten slice lines as `slice_lines`; the `plan` JSON
+also lists every planned file.
+
+## Roles
+
+Every `--staff-role` id must be in the S1 staff role registry
+(`townlight_core.auth.roles.role_ids()`). The default is `city-staff`. An unknown id is refused
+with `InvalidModuleSpecError` naming every valid id; it is never silently rewritten.
 
 ## What the generated app does about credentials
 
