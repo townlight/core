@@ -7,7 +7,7 @@ import tomllib
 def test_import_townlight_core() -> None:
     import townlight_core
 
-    assert townlight_core.__version__ == "1.3.0.dev2"
+    assert townlight_core.__version__ == "1.3.0.dev3"
     assert townlight_core.roles_grant_access
     assert townlight_core.access_level_allows
     assert townlight_core.filter_records_by_access_level
@@ -42,7 +42,7 @@ def test_import_townlight_core() -> None:
 def test_package_metadata_marks_v1_as_provisional_recovery_line() -> None:
     pyproject = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
 
-    assert pyproject["project"]["version"] == "1.3.0.dev2"
+    assert pyproject["project"]["version"] == "1.3.0.dev3"
     assert "Development Status :: 4 - Beta" in pyproject["project"]["classifiers"]
     assert "Development Status :: 5 - Production/Stable" not in pyproject["project"]["classifiers"]
     assert "Development Status :: 2 - Pre-Alpha" not in pyproject["project"]["classifiers"]
