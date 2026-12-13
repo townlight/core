@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0
 """Townlight Core module scaffold.
 
 The historical CO-7 deferral (docs/adr/ADR-0003-defer-civiccore-scaffold.md) is
@@ -23,6 +23,7 @@ from townlight_core.scaffold.project import (
     generate_module_project,
     plan_module_project,
 )
+from townlight_core.scaffold.slices import SLICE_LINES, SliceLine, slice_lines_for
 from townlight_core.scaffold.spec import (
     InvalidModuleSpecError,
     ModuleSpec,
@@ -31,10 +32,12 @@ from townlight_core.scaffold.spec import (
     ScaffoldOptions,
     TargetExistsError,
     UnsafeTargetError,
+    assert_known_staff_roles,
 )
 
 __all__ = [
     "GENERATOR_VERSION",
+    "SLICE_LINES",
     "GenerationResult",
     "InvalidModuleSpecError",
     "ModuleSpec",
@@ -43,9 +46,12 @@ __all__ = [
     "ProjectPlan",
     "ScaffoldError",
     "ScaffoldOptions",
+    "SliceLine",
     "TargetExistsError",
     "UnsafeTargetError",
+    "assert_known_staff_roles",
     "generate_module_project",
     "main",
     "plan_module_project",
+    "slice_lines_for",
 ]

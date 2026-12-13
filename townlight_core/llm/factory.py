@@ -71,4 +71,4 @@ def build_provider(name: str, config: BaseModel) -> LLMProvider:
     return cls(**config.model_dump())
 
 
-__all__ = ["build_provider", "CONFIG_SCHEMAS"]
+__all__ = ["CONFIG_SCHEMAS", "build_provider"]

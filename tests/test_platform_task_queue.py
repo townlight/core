@@ -20,7 +20,6 @@ testcontainers = pytest.importorskip(
     reason="testcontainers[postgres] not installed; install dev extras to run queue tests",
 )
 from tests._postgres_fixture import postgres_fixture  # noqa: E402
-
 from townlight_core.migrations.runner import upgrade_to_head  # noqa: E402
 from townlight_core.platform import (  # noqa: E402
     LocalTask,
@@ -44,7 +43,7 @@ def _docker_available() -> bool:
 
         docker.from_env().ping()
         return True
-    except Exception:
+    except Exception:  # noqa: BLE001
         return False
 
 

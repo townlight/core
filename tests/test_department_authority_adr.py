@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0
 """ADR-0009 must record the authority contract without rewriting earlier ADRs.
 
 Mirrors how ADR-0007 and ADR-0008 handled their deferrals: the historical ADR text stays
@@ -10,7 +10,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import townlight_core.auth.department_scope as authority
-
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -62,7 +61,7 @@ def test_authority_module_documents_the_non_claims_it_must_uphold() -> None:
 
 
 def test_authority_contract_is_importable_from_the_auth_namespace() -> None:
-    import townlight_core.auth as auth
+    from townlight_core import auth
 
     for name in (
         "DepartmentAuthority",

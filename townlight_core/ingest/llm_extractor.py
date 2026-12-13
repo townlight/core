@@ -40,7 +40,7 @@ def extract_text_tesseract(image_path: Path) -> str:
         return pytesseract.image_to_string(img)
     except ImportError:
         raise RuntimeError("pytesseract or Pillow not installed — cannot use Tesseract fallback")
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         raise RuntimeError(f"Tesseract OCR failed: {e}")
 
 async def extract_text_from_image(image_path: Path, prefer_multimodal: bool = True, model: str | None = None) -> str:
@@ -48,7 +48,7 @@ async def extract_text_from_image(image_path: Path, prefer_multimodal: bool = Tr
     if prefer_multimodal:
         try:
             return await extract_text_multimodal(image_path, model)
-        except Exception:
+        except Exception:  # noqa: BLE001, S110
             pass
     return extract_text_tesseract(image_path)
 

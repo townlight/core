@@ -6,16 +6,16 @@ from fastapi.security import HTTPAuthorizationCredentials
 
 from townlight_core.auth import (
     AuthenticatedPrincipal,
+    TrustedHeaderAuthConfig,
     authorize_bearer_roles,
+    authorize_trusted_header_roles,
     enforce_trusted_proxy_source,
     load_trusted_header_auth_config,
-    authorize_trusted_header_roles,
     parse_header_role_list,
     parse_token_role_map,
     resolve_optional_bearer_roles,
     resolve_optional_trusted_header_roles,
     staff_key_gate,
-    TrustedHeaderAuthConfig,
 )
 
 

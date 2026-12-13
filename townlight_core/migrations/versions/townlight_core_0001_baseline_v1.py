@@ -46,7 +46,6 @@ from alembic import op
 
 from townlight_core.migrations.guards import has_table
 
-
 # Alembic identifiers --------------------------------------------------------
 
 revision = "townlight_core_0001"
@@ -585,4 +584,4 @@ def downgrade() -> None:
     that are not visible from here. Use database-level restore instead.
     """
     # Intentional no-op. See module docstring.
-    return None
+    return

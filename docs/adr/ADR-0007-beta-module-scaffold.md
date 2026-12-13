@@ -89,6 +89,12 @@ a regression assertion in `tests/test_scaffold.py`:
   lived in it, failing with `DependentObjectsStillExist`. It now drops only the tables the
   revision created.
 
+The generator also plans `slice/SLICE.md`, a ten-line checklist taken from plan section 4.1,
+and `slice/answer-key/PLACEHOLDER.md`. That checklist is text for people: the scaffold still
+generates only the Python module skeleton and the manual page, and non-Python surfaces are
+still not generated. A later cut may add copy-ready text snippets; it adds no code generation
+for Rust, screens, routes or the installed harness.
+
 Still open, and not implied by this ADR: generated modules for real products, a `CivicSuite`
 suite-registration writer, module settings UI, generated CI workflow files, a *generated*
 per-module PostgreSQL integration test shipped inside the project template, scaffold of

@@ -8,13 +8,46 @@
 main,.toc a,.hero h1{overflow-wrap:anywhere}
 @page{size:Letter;margin:.7in .65in .75in}
 @media print{html{scroll-behavior:auto}body{font:10.5pt/1.45 Arial,sans-serif;color:#172f39}header,footer,.search-area,.screen-only{display:none}.doclayout{display:block;padding:0;max-width:none}.toc{position:static;max-height:none;overflow:visible;font-size:10pt;break-after:page}.toc>h2{border:0}.toc ul{columns:2;column-gap:.3in}.toc li{break-inside:avoid}.docbody h1{font-size:30pt}.docbody h2{font-size:19pt;break-after:avoid;padding-top:.15in;margin-top:.35in}.docbody h3{font-size:12pt;break-after:avoid}.docbody h4{break-after:avoid}p{orphans:3;widows:3}pre{font-size:8.2pt;line-height:1.4;padding:.1in;break-inside:auto}table{font-size:8.4pt;line-height:1.35}th,td{padding:.06in .07in}tr{break-inside:avoid}.flow{max-height:6in;object-fit:contain;break-inside:avoid}a{color:#172f39;text-decoration:underline}.cover{break-after:page;padding-top:1in}.cover .edition{font-size:11pt}.cover h1{font-size:32pt}.cover .lead{font-size:14pt}.api-entry{break-inside:auto}.api-entry h3{break-after:avoid}.index-columns{columns:2}}
-header .brand{display:inline-flex;align-items:center;max-width:100%;flex-shrink:0}header .brand img{display:block;width:217px;max-width:100%;height:auto}</style><link rel="icon" href="../brand/favicon.svg" type="image/svg+xml"><link rel="icon" href="../brand/favicon.ico" sizes="16x16 32x32 48x48"><link rel="apple-touch-icon" href="../brand/png/townlight-hall-app-icon-180.png"><meta property="og:image" content="https://townlight.github.io/brand/png/townlight-hall-social-preview.png"><meta name="twitter:card" content="summary_large_image"></head>
+header .brand{display:inline-flex;align-items:center;max-width:100%;flex-shrink:0}header .brand img{display:block;width:217px;max-width:100%;height:auto}.release-note{max-width:1240px;margin:3rem auto 0;padding:1.2rem 4vw 0;border-top:1px solid var(--line);font-size:.88rem;line-height:1.55;color:var(--muted)}.release-note p{margin:0;max-width:60rem}.release-note+footer{margin-top:1.5rem}@media print{.release-note{display:none}}
+</style><link rel="icon" href="../brand/favicon.svg" type="image/svg+xml"><link rel="icon" href="../brand/favicon.ico" sizes="16x16 32x32 48x48"><link rel="apple-touch-icon" href="../brand/png/townlight-hall-app-icon-180.png"><meta property="og:image" content="https://townlight.github.io/brand/png/townlight-hall-social-preview.png"><meta name="twitter:card" content="summary_large_image"></head>
 <body><a class="skip" href="#main">Skip to content</a>
 <header><a class="brand" href="../index.html"><img src="../brand/svg/townlight-hall-lockup.svg" alt="Townlight" width="217" height="45"></a>
 <nav aria-label="Main"><a href="../manuals/suite.html">Suite manual</a>
 <a href="../versions.html">Versions and Windows release</a>
 <a href="../terms.html">Terms and license</a></nav></header>
-<main id="main" class="reading wrap"><h1 id="shared-meeting-imports">Shared meeting imports</h1><p><a href="../pdf/Townlight-Meeting-Imports-Manual-Beta-1.pdf">PDF edition</a> · <a href="../docx/Townlight-Meeting-Imports-Manual-Beta-1.docx">Word edition</a></p>
+<main id="main" class="reading wrap">
+<nav id="TOC" role="doc-toc">
+<ul>
+<li><a href="#shared-meeting-imports"
+id="toc-shared-meeting-imports">Shared meeting imports</a>
+<ul>
+<li><a href="#windows-1.9.1.1-station-recorder-release"
+id="toc-windows-1.9.1.1-station-recorder-release">Windows 1.9.1.1
+Station recorder release</a></li>
+<li><a href="#staff-handoffs" id="toc-staff-handoffs">Staff
+handoffs</a></li>
+<li><a href="#shared-interface" id="toc-shared-interface">Shared
+interface</a></li>
+<li><a href="#interfaces-and-other-products"
+id="toc-interfaces-and-other-products">Interfaces and other
+products</a></li>
+<li><a href="#windows-acceptance-and-limits"
+id="toc-windows-acceptance-and-limits">Windows acceptance and
+limits</a></li>
+</ul></li>
+</ul>
+</nav>
+<h1 id="shared-meeting-imports">Shared meeting imports</h1>
+<h2 id="windows-1.9.1.1-station-recorder-release">Windows 1.9.1.1
+Station recorder release</h2>
+<p>Windows 1.9.1.1 improves the clerk workflows for Records, Meetings, and Code, adds Open Hall icons, and fixes the ten-second Station preview.</p>
+<p>Windows 1.9.1.1 is a signed public beta. See the acceptance summary for the verified workflows and artifact identities. Set up Station during
+Townlight first run. Read the acceptance summary before upgrading.</p>
+<p><a
+href="https://github.com/townlight/townlight/releases/tag/townlight-windows-v1.9.1.1">Release
+and downloads</a> · <a
+href="https://github.com/townlight/townlight/releases/download/townlight-windows-v1.9.1.1/ACCEPTANCE-Windows-1.9.1.1.md">Acceptance
+and limits</a>.</p>
 <p>Use <strong>Meetings → Import meeting records</strong> in Windows
 1.8.1.1. Select a source and format, enter the original public URL, then
 choose <strong>Preview import</strong>. For a saved response, select the
@@ -30,6 +63,10 @@ session and sources whose page does not return the required response.
 The importer reads what a municipality publishes in that response.
 Fields and attachments vary by municipality and by meeting.</p>
 <table>
+<colgroup>
+<col style="width: 50%" />
+<col style="width: 50%" />
+</colgroup>
 <thead>
 <tr>
 <th>Source</th>
@@ -166,7 +203,7 @@ present.</td>
 </table>
 <h2 id="staff-handoffs">Staff handoffs</h2>
 <ul>
-<li><strong>Core and Meetings.</strong> Core's existing vendor formats
+<li><strong>Core and Meetings.</strong> Core’s existing vendor formats
 share the same preview and save path as the public readers. The saved
 meeting and any structured agenda items open in the regular Meetings
 workflow.</li>
@@ -176,7 +213,7 @@ The attachment retains the citation and file hash. An HTML viewer or a
 dead document link may need staff to obtain the PDF separately.</li>
 <li><strong>Notice and Access.</strong> Use <strong>Review imported
 text</strong> to start a Notice draft or accessibility review with the
-source citation. Use each workspace's normal review and save
+source citation. Use each workspace’s normal review and save
 actions.</li>
 <li><strong>Station.</strong> In the configured Station operator page,
 select the saved meeting and stage a direct MP4. Use the private capture
@@ -188,7 +225,7 @@ IDs.</li>
 <li><strong>Boards, Contracts, Procurement, Zoning, Planning, Permitting
 and Inspections.</strong> In the destination workspace use
 <strong>Imported meeting evidence</strong>. Select an existing staff
-record and the saved meeting, then save the citation. The destination's
+record and the saved meeting, then save the citation. The destination’s
 existing role and workflow apply.</li>
 </ul>
 <h2 id="shared-interface">Shared interface</h2>
@@ -232,7 +269,7 @@ default.</p>
 discovery routes can opt into the shared reader using
 <code>TOWNLIGHT_IMPORT_PYTHON</code>. Brief does not expose all 31
 sources as a new selection menu. Its existing caption/media workflow
-remains the consuming path. See each project's shared-import client
+remains the consuming path. See each project’s shared-import client
 documentation.</p>
 <p><strong>TownReporter, Describer Workbench and Textflowkit:</strong>
 no shared-import adapter was added to these products. TownReporter
@@ -248,18 +285,13 @@ exercised preview, save and durable readback using public captures and
 fixtures, plus the documented Townlight handoffs. These checks do not
 establish automatic discovery on every live portal or a complete retest
 of every module.</p>
-<p>Windows 1.8.1.1 has fresh-install acceptance. An in-place upgrade to
-1.8.1.1 was not exercised. The previous Windows 1.8.0.1 release tested
-upgrade from 1.7.2.1; that result applies to 1.8.0.1. Before an
-existing-city evaluation, back up city data and settings, close
-Townlight, keep the existing %LOCALAPPDATA%\CivicSuite profile, and use
-the same Windows account. Keep the prior installer and a restore path.
-Station continues to use its separately configured service.</p>
-<p>The accepted MSI contains Townlight Runtime 0.3.1 and Meetings 1.0.6
-distributions. Its health version strings still report Runtime 0.3.0 and
-Meetings 1.0.5. Default-branch source corrects those display strings;
-the signed MSI and its exact build source remain unchanged.</p>
+<p>Windows 1.9.1.1 is a signed public beta. See the acceptance summary for the verified workflows and artifact identities. Set up Station during
+Townlight first run. Read the acceptance summary before upgrading.</p>
+<p>Windows 1.9.1.1 contains Station 0.4.4, Records 1.8.0.dev4, Townlight
+Runtime 0.3.3 and Meetings 1.0.6. Its current component sources and
+installed evidence are identified in the maintenance acceptance
+summary.</p>
 <p><a
 href="https://github.com/townlight/townlight/releases/download/townlight-windows-v1.8.1.1/ACCEPTANCE-Windows-1.8.1.1.md">Exact
 Windows 1.8.1.1 acceptance and limits</a>.</p>
-</main><footer>Townlight · AGPL-3.0-only · Candidate evidence applies only to its identified artifacts.<span><a href="../brand/">Brand package</a></span><span><a href="../announcement.html">Announcement</a> · <a href="../support.html">Support and feedback</a></span></footer></body></html>
+</main><aside class="release-note" aria-label="Current release"><p><strong>Current release:</strong> Townlight for Windows 1.9.1.1, a signed public beta. See acceptance for the hardware test and earlier installed evidence. <a href="https://github.com/townlight/townlight/releases/tag/townlight-windows-v1.9.1.1">Downloads</a> · <a href="/announcement.html">Release notes and installation</a> · <a href="/versions.html">Versions and limits</a></p></aside><footer>Townlight · AGPL-3.0-only · Candidate evidence applies only to its identified artifacts.<span><a href="../brand/">Brand package</a></span><span><a href="../announcement.html">Announcement</a> · <a href="../support.html">Support and feedback</a></span></footer></body></html>

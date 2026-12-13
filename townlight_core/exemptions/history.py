@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0
 """Immutable, cited jurisdiction-rule version history.
 
 A *rule version* is one reviewed, cited statement of a jurisdictional rule at one
@@ -54,19 +54,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from . import Rule, validate_rule_pattern
 
 __all__ = [
-    "RuleHistoryError",
+    "TABLE",
     "JurisdictionConflictError",
-    "StaleRuleVersionError",
+    "RecordOutcome",
+    "RuleHistoryError",
+    "RuleVersion",
     "RuleVersionConflictError",
     "RuleVersionInput",
-    "RuleVersion",
-    "RecordOutcome",
-    "record_rule_version",
-    "rule_version",
+    "StaleRuleVersionError",
     "current_rule_version",
-    "rule_history",
     "current_rules",
-    "TABLE",
+    "record_rule_version",
+    "rule_history",
+    "rule_version",
 ]
 
 TABLE = "townlight_core_rule_versions"

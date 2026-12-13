@@ -7,7 +7,6 @@ from sqlalchemy.dialects import postgresql
 
 from townlight_core.migrations.guards import idempotent_create_index, idempotent_create_table
 
-
 revision = "townlight_core_0003"
 down_revision = "townlight_core_0002"
 branch_labels = None
@@ -41,4 +40,4 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """No-op; local task queue data is preserved for point-in-time restore."""
-    return None
+    return

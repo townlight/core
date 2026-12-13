@@ -8,7 +8,6 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
-
 DEFAULT_MIN_SCREENSHOT_BYTES = 20_000
 
 
@@ -61,7 +60,7 @@ def validate_release_browser_evidence(
 
     screenshots_raw = data.get("screenshots")
     if not isinstance(screenshots_raw, dict):
-        raise ValueError("Browser evidence manifest is missing a screenshots map.")
+        raise ValueError("Browser evidence manifest is missing a screenshots map.")  # noqa: TRY004
 
     screenshots: dict[str, Path] = {}
     for viewport in ("desktop", "mobile"):

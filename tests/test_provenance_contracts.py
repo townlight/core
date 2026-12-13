@@ -13,6 +13,7 @@ from townlight_core.provenance import (
     SourceKind,
     SourceReference,
 )
+from townlight_core.provenance.contracts import SensitivityClass
 
 
 def test_source_kind_contract_covers_required_source_types() -> None:
@@ -83,6 +84,58 @@ def test_provenance_bundle_manifest_includes_sources_and_documents() -> None:
     assert manifest["generated_at"] == "2026-04-03T09:00:00Z"
     assert manifest["sources"][0]["kind"] == "zoning_parcel"
     assert manifest["documents"][0]["source"]["citation_locator"]["parcel_id"] == "42"
+
+
+def test_sensitivity_label_accepts_any_text_or_none() -> None:
+    base = {
+        "source_id": "src-sens",
+        "kind": SourceKind.RECORD,
+        "title": "Sensitivity Check",
+    }
+
+    assert SourceReference(**base, sensitivity_label="restricted").sensitivity_label == "restricted"
+    assert SourceReference(**base, sensitivity_label=None).sensitivity_label is None
+    assert SourceReference(**base).sensitivity_label is None
+    assert SourceReference(**base, sensitivity_label="secret-ish").sensitivity_label == "secret-ish"
+
+
+def test_document_sensitivity_label_accepts_any_text_or_none() -> None:
+    source = SourceReference(
+        source_id="src-doc-sens",
+        kind=SourceKind.DOCUMENT,
+        title="Doc Sensitivity Check",
+    )
+    base = {"document_id": "doc-sens", "title": "Doc Sensitivity", "source": source}
+
+    assert DocumentMetadata(**base, sensitivity_label="confidential").sensitivity_label == (
+        "confidential"
+    )
+    assert DocumentMetadata(**base, sensitivity_label=None).sensitivity_label is None
+    assert DocumentMetadata(**base, sensitivity_label="secret-ish").sensitivity_label == "secret-ish"
+
+
+def test_sensitivity_label_keeps_free_text_and_named_classes_unchanged() -> None:
+    source_base = {
+        "source_id": "src-free",
+        "kind": SourceKind.RECORD,
+        "title": "Free Text Label",
+    }
+    source = SourceReference(**source_base)
+    doc_base = {"document_id": "doc-free", "title": "Free Text Label", "source": source}
+
+    labels = [
+        "staff_only",
+        "closed_session",
+        "Some Custom Label",
+        *(cls.value for cls in SensitivityClass),
+    ]
+
+    for label in labels:
+        assert SourceReference(**source_base, sensitivity_label=label).sensitivity_label == label
+        assert DocumentMetadata(**doc_base, sensitivity_label=label).sensitivity_label == label
+
+    assert SourceReference(**source_base, sensitivity_label=None).sensitivity_label is None
+    assert DocumentMetadata(**doc_base, sensitivity_label=None).sensitivity_label is None
 
 
 def test_provenance_models_reject_naive_timestamps() -> None:

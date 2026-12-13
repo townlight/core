@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Iterable
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -40,7 +40,7 @@ class BundleFile(ManifestFile):
     """A generated file included in a static export bundle."""
 
     @classmethod
-    def from_path(cls, root: str | Path, path: str | Path) -> "BundleFile":
+    def from_path(cls, root: str | Path, path: str | Path) -> BundleFile:
         root_path = Path(root)
         relative_path = _bundle_relative_path(root_path, path)
         file_path = root_path / relative_path
@@ -64,7 +64,7 @@ class ExportBundle(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     @model_validator(mode="after")
-    def _validate_static_bundle(self) -> "ExportBundle":
+    def _validate_static_bundle(self) -> ExportBundle:
         if self.purpose != "static_export_bundle":
             raise ValueError("ExportBundle purpose must be static_export_bundle")
         if not self.files:

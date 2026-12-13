@@ -1,6 +1,7 @@
 import re
 from dataclasses import dataclass
 
+
 @dataclass
 class Chunk:
     text: str

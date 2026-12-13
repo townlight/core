@@ -22,6 +22,19 @@ def _require_timezone(value: datetime) -> datetime:
     return value
 
 
+class SensitivityClass(StrEnum):
+    """Named sensitivity classes for new code.
+
+    ``sensitivity_label`` remains free text so existing systems keep any
+    label they already store.
+    """
+
+    PUBLIC = "public"
+    INTERNAL = "internal"
+    CONFIDENTIAL = "confidential"
+    RESTRICTED = "restricted"
+
+
 class SourceKind(StrEnum):
     """Supported classes of source material."""
 
@@ -126,6 +139,7 @@ __all__ = [
     "CitationTarget",
     "DocumentMetadata",
     "ProvenanceBundle",
+    "SensitivityClass",
     "SourceKind",
     "SourceReference",
 ]

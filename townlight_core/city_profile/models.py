@@ -115,7 +115,7 @@ def load_city_profile(path: str | Path) -> CityProfile:
         raise ValueError("city profile must be a .json, .yaml, or .yml file")
 
     if not isinstance(data, dict):
-        raise ValueError("city profile file must contain an object at the top level")
+        raise ValueError("city profile file must contain an object at the top level")  # noqa: TRY004
 
     return CityProfile.model_validate(data)
 

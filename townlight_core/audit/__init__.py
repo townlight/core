@@ -2,13 +2,26 @@
 
 from __future__ import annotations
 
+from .checkpoint import (
+    CHECKPOINT_FORMAT,
+    CheckpointVerificationError,
+    SignedCheckpoint,
+    generate_keypair,
+    make_checkpoint,
+    private_key_from_pem,
+    private_key_to_pem,
+    public_key_from_pem,
+    public_key_to_pem,
+    sign_checkpoint,
+    verify_checkpoint,
+)
 from .primitives import (
+    ZERO_HASH,
     AuditActor,
     AuditEvent,
     AuditHashChain,
     AuditSubject,
     PersistedAuditLogEntry,
-    ZERO_HASH,
     canonical_audit_actor_id,
     canonical_audit_details,
     canonical_audit_timestamp,
@@ -19,17 +32,28 @@ from .primitives import (
 )
 
 __all__ = [
+    "CHECKPOINT_FORMAT",
+    "ZERO_HASH",
     "AuditActor",
     "AuditEvent",
     "AuditHashChain",
     "AuditSubject",
+    "CheckpointVerificationError",
     "PersistedAuditLogEntry",
-    "ZERO_HASH",
+    "SignedCheckpoint",
     "canonical_audit_actor_id",
     "canonical_audit_details",
     "canonical_audit_timestamp",
     "compute_persisted_audit_hash",
+    "generate_keypair",
+    "make_checkpoint",
+    "private_key_from_pem",
+    "private_key_to_pem",
+    "public_key_from_pem",
+    "public_key_to_pem",
     "record_event",
+    "sign_checkpoint",
     "verify_chain",
+    "verify_checkpoint",
     "verify_persisted_audit_chain",
 ]

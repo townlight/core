@@ -1,9 +1,12 @@
 import csv
 from pathlib import Path
+from typing import ClassVar
+
 from townlight_core.ingest.parsers.base import BaseParser, ParsedPage, ParseResult
 
+
 class CsvParser(BaseParser):
-    supported_extensions = [".csv", ".tsv"]
+    supported_extensions: ClassVar[list[str]] = [".csv", ".tsv"]
 
     def parse(self, file_path: Path) -> ParseResult:
         delimiter = "\t" if file_path.suffix.lower() == ".tsv" else ","

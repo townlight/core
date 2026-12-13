@@ -1,4 +1,16 @@
-Windows x64 Beta 1 · MSI 1.8.1.1
+Windows 1.11.0.1 current release
+
+Townlight for Windows 1.11.0.1 is the current signed public beta. See the release notes and acceptance record.
+
+For an existing city, make and verify a backup, close Townlight, run the signed Windows 1.11.0.1 MSI, then reopen Townlight under the same Windows account and existing profile. The upgrade from 1.10.0.1 kept existing data; Elections approval after the upgrade and data preservation after uninstall are not yet verified.
+
+Windows 1.9.2.1 historical shared Windows release
+
+This component remains part of the Townlight desktop suite. Windows 1.9.2.1 is a Suite release, not a standalone release of this repository. See the signed release and acceptance for the integrated workflow and limits.
+
+Release and downloads · Acceptance and limits.
+
+Windows x64 Beta 1 · MSI 1.11.0.1
 
 Windows 1.8.1.1 adds shared meeting imports for 31 source families, with 34 supported source/format pairs. Installed Windows Sandbox checks exercised preview, save and durable readback using public captures and fixtures, plus the documented Townlight handoffs. These checks do not establish automatic discovery on every live portal or a complete retest of every module.
 
@@ -32,9 +44,7 @@ Windows 1.8.1.1 adds shared meeting imports for 31 source families, with 34 supp
 
 All 31 sources, formats and handoffs · Installed acceptance.
 
-Windows 1.8.1.1 has fresh-install acceptance. An in-place upgrade to 1.8.1.1 was not exercised. The previous Windows 1.8.0.1 release tested upgrade from 1.7.2.1; that result applies to 1.8.0.1. Before an existing-city evaluation, back up city data and settings, close Townlight, keep the existing %LOCALAPPDATA%profile, and use the same Windows account. Keep the prior installer and a restore path. Station continues to use its separately configured service.
-
-The accepted MSI contains Townlight Runtime 0.3.1 and Meetings 1.0.6 distributions. Its health version strings still report Runtime 0.3.0 and Meetings 1.0.5. Default-branch source corrects those display strings; the signed MSI and its exact build source remain unchanged.
+The release acceptance summary and corresponding-source archive identify the exact packaged component sources, artifact hashes and installed evidence for Windows 1.11.0.1.
 
 Townlight Beta 1 · Naming candidate documentation edition 2 November 2026
 
@@ -68,43 +78,39 @@ Staff should begin with First run and Daily workflow. Administrators should also
 
 Beta identity
 
-  ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+  ---------------------------------------------------------------------------------------------------------------------
   Identity                            Value
-  ----------------------------------- ----------------------------------------------------------------------------------------------------------------------------------------------
-  Documentation                       Townlight Beta 1 naming, Access and Notice candidate
+  ----------------------------------- ---------------------------------------------------------------------------------
+  Documentation                       Townlight Beta 1
 
-  Windows MSI version                 1.8.1.1
+  Windows MSI version                 1.11.0.1
 
   Product component                   townlight-core 1.3.0.dev2
 
   Principal import package            townlight_core
 
-  Native desktop source version       1.8.1-1
+  Native desktop source version       1.11.0-1
 
-  Candidate hashes                    SHA-256 checksums and Windows acceptance summary
+  Published MSI checksums             SHA-256 checksums and Windows acceptance summary
 
-  Current owned software license      AGPL-3.0-only
+  Current owned software license      Apache-2.0 (code); CC BY 4.0 (documents)
 
-  Acceptance composition              Windows 1.8.1.1: fresh-install acceptance; upgrade to this version unverified. Select the full profile. Station uses separate configuration.
-  ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-
-Start a new installation with an empty database and fresh Windows profile. The tested upgrade from Windows 1.7.2.1 was to 1.8.0.1, not 1.8.1.1. For existing-city evaluation, preserve the profile, city data, settings and a restore path. The approved profile path is %LOCALAPPDATA%\CivicSuite. Keep existing profiles and backups.
+  Acceptance composition              Signed 1.11.0.1 fresh setup and backup/restore verified; upgrade from 1.10.0.1 partly verified; uninstall preservation not confirmed.
+  ---------------------------------------------------------------------------------------------------------------------
 
 First run
 
-Windows 1.8.1.1 has fresh-install acceptance. An in-place upgrade to 1.8.1.1 was not exercised. The previous Windows 1.8.0.1 release tested upgrade from 1.7.2.1; that result applies to 1.8.0.1. Before an existing-city evaluation, back up city data and settings, close Townlight, keep the existing %LOCALAPPDATA%profile, and use the same Windows account. Keep the prior installer and a restore path. Station continues to use its separately configured service.
-
 Fresh installation
 
-Run the signed Windows 1.8.1.1 MSI and use an empty database and a new Townlight profile for first run.
+For a new city, install the signed Townlight Windows 1.11.0.1 MSI and complete first-run under the intended named Windows account with an empty database and a new profile. Current release acceptance: ACCEPTANCE-Windows-1.11.0.1.md.
 
 1.  Download the signed MSI, matching source companion and checksums from the public Windows release.
 2.  Verify the MSI hash and Authenticode publisher before installation. See the Windows acceptance summary for the tested setup.
-3.  Launch Townlight under the intended named Windows account. Choose the storage folders. Select Townlight Inspections candidate (inspections-preview) for the bounded desktop composition, including Access and Notice. A narrower default selection will not expose all workspaces.
+3.  Launch Townlight under the intended Windows account and choose storage folders. On the setup screen, choose the full bundled profile labeled Townlight Inspections candidate; it includes Records, Meetings, Code, Access, Notice, Zoning, Planning, Permitting, Inspections, Boards & Commissions, Contracts, Procurement, Data, Budget, and Grants.
 4.  Enter the city profile, time zone and contacts. Create the first named local administrator, sign in and choose protected backup storage. Continue without local AI is valid for the deterministic workflows.
-5.  Run Health Check and wait for readiness. Open Townlight. In System Health select Finish Records Migration to activate the canonical Python/PostgreSQL runtime. Do not fabricate migration receipts or seed accounts.
+5.  Select Run Health Check, then choose Finish setup; in System Health, if Prepare Records appears, choose it and follow its prompts, otherwise skip it.
 6.  Create named staff through Settings. Import authorized sources using each product’s source library. All examples in this package are synthetic; they are not municipal authority.
-7.  Provision Station separately if it is part of the beta exercise. Selecting the desktop composition does not start or configure Station. Configure vision explicitly only if automatic photo drafting is selected.
+7.  Set up Station during first run with the full profile or with Meetings and Records selected. On an existing installation, open Settings → Modules → Townlight Station → Set up meeting recording. Configure vision explicitly only if automatic photo drafting is selected.
 
 Daily workflow
 
@@ -114,7 +120,7 @@ Choose folders and the full product composition. Create the city profile and the
 
 2. Activate the runtime
 
-Run the first-run health check, wait for readiness and open Townlight. In System Health select Finish Records Migration to activate the canonical Python and PostgreSQL services. A running process alone is not a ready database.
+Run the first-run health check, wait for readiness and open Townlight. In System Health select Prepare Records to activate the canonical Python and PostgreSQL services. A running process alone is not a ready database.
 
 3. Create staff access
 
@@ -233,7 +239,7 @@ Technical specifications
 
 Runtime and storage
 
-The Windows 1.8.1.1 package has fresh-install acceptance; an in-place upgrade to this version was not exercised. Its native shell uses Rust 2021, Tauri 2 and Microsoft WebView2; browser assets are JavaScript built with Vite 8.1.6. This describes the native desktop frontend; Station has a separate React operator, specified below or in its product manual. Canonical business workflows use bundled CPython 3.13.5, FastAPI, Pydantic, SQLAlchemy and Alembic, with PostgreSQL 17 / PostGIS and managed original files. The installed runtime tested here contains FastAPI 0.162.0. Package minimum Python requirements can differ from the bundled executable; the metadata reference preserves both. No stack rewrite is implied by the beta label.
+The 1.9.1.1 physical Station camera and microphone test applies only to that historical release. Current Windows 1.11.0.1 acceptance is documented in the release summary. Its native shell uses Rust 2021, Tauri 2 and Microsoft WebView2; browser assets are JavaScript built with Vite 8.1.6. This describes the native desktop frontend; Station has a separate React operator, specified below or in its product manual. Canonical business workflows use bundled CPython 3.13.5, FastAPI, Pydantic, SQLAlchemy and Alembic, with PostgreSQL 17 / PostGIS and managed original files. Bundled dependency versions are recorded with the release evidence. Package minimum Python requirements can differ from the bundled executable; the metadata reference preserves both. No stack rewrite is implied by the beta label.
 
 The native transport is fixed to loopback 127.0.0.1:15480; PostgreSQL uses the configured local runtime port (default 15432). Optional local model service defaults to 127.0.0.1:15434. Those are deployment defaults, not internet endpoints. The runtime has health, module and readiness endpoints; readiness is stronger than process existence. The task queue is the existing local Core task infrastructure, not an assertion that a separate Redis service is required for this desktop composition.
 
@@ -247,7 +253,7 @@ Versioned saves use expected prior revision identifiers where defined. Reopen an
 
 Capacity and platform statements
 
-This beta has synthetic single-profile workflow evidence. It does not have a published benchmark for concurrent staff capacity, minimum RAM/CPU, large-source limits or a field SLA. Do not turn a developer machine’s specification into a supported minimum. The signed MSI is 2,081,316,864 bytes; allow additional disk for extracted runtime, database, originals, exports, media and backups. Select equipment/storage after sizing those actual workloads.
+This beta has synthetic single-profile workflow evidence. It does not have a published benchmark for concurrent staff capacity, minimum RAM/CPU, large-source limits or a field SLA. Do not turn a developer machine’s specification into a supported minimum. The release download lists the exact MSI size; allow additional disk for extracted runtime, database, originals, exports, media and backups. Select equipment/storage after sizing those actual workloads.
 
 The exact runtime payload lock records pinned files, sizes and hashes. The component metadata records shipped dependency declarations. These references are more precise than a manually copied dependency list. Third-party and historical license notices must accompany their matching payloads.
 
@@ -351,7 +357,7 @@ Troubleshooting
   ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
   Symptom                       Likely meaning                                                           Next action
   ----------------------------- ------------------------------------------------------------------------ --------------------------------------------------------------------------------------------------
-  Workspace absent              Wrong product composition or unavailable canonical runtime.              Check selected composition; activate through Finish Records Migration; wait for readiness.
+  Workspace absent              Wrong product composition or unavailable canonical runtime.              Check selected composition; activate through Prepare Records; wait for readiness.
 
   Cannot sign in / 401          Missing or expired named account session.                                Sign in normally; reopen a Station launch ticket if applicable.
 
@@ -389,9 +395,9 @@ These terms describe the Townlight Beta 1 software and this documentation packag
 
 Software license and rights
 
-Current Townlight-owned distributions identified in this candidate use AGPL-3.0-only. The full license is supplied with this documentation and with the source companion. The license governs rights to run, copy, modify and convey the covered software; these operational terms do not add restrictions to those rights. Historical grants and dependency licenses retain their own terms. CivicCast remains a separate product and is not relicensed by this documentation work.
+Current Townlight-owned code uses the Apache License, Version 2.0 (SPDX: Apache-2.0), and this documentation uses Creative Commons Attribution 4.0 (SPDX: CC-BY-4.0). The full license texts are supplied with this documentation and with the source companion. The license governs rights to run, copy, modify and convey the covered software; these operational terms do not add restrictions to those rights. Historical grants and dependency licenses retain their own terms. CivicCast remains a separate product and is not relicensed by this documentation work.
 
-When conveying covered software, retain applicable notices and provide the corresponding source and installation/build information required by the license. For a modified version supporting remote network interaction, follow section 13’s source-offer requirement. The companion archive identifies the source for this candidate; a link to a different public branch is not a substitute for the matching source. Read the supplied license for the complete conditions. See the GNU license reference and GNU licensing FAQ.
+When conveying covered software, retain applicable notices and provide the corresponding source and build information the license requires. The companion archive identifies the source for this candidate; a link to a different public branch is not a substitute for the matching source. Read the supplied license for the complete conditions. See the Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0) and Creative Commons Attribution 4.0 (https://creativecommons.org/licenses/by/4.0/) texts.
 
 Data ownership and access
 
@@ -407,11 +413,11 @@ Staff verify the jurisdiction, source currency, permissions, citations and propo
 
 Beta operation and recovery
 
-Windows 1.8.0.1 was tested for fresh installation and in-place upgrade from 1.7.2.1. Upgrade paths from versions older than 1.7.2.1 are unverified. Station uses its separately configured service. Keep backups and original evidence. Test your physical equipment and network and service configuration before relying on them. See the acceptance summary for the tested paths.
+For an existing city, make and verify a backup, close Townlight, run the signed Windows 1.11.0.1 MSI, then reopen Townlight under the same Windows account and existing profile. The upgrade from 1.10.0.1 kept existing data; Elections approval after the upgrade and data preservation after uninstall are not yet verified.
 
 Warranty and liability
 
-The covered software’s warranty and liability conditions are those in sections 15–17 of the supplied AGPL and any applicable separate written undertaking. This documentation creates no additional warranty or limitation beyond those terms. Third-party software is subject to its retained license notices. Nothing here removes rights that applicable law makes nonwaivable.
+The covered software’s warranty and liability conditions are those in sections 7 and 8 of the supplied Apache License, Version 2.0 and any applicable separate written undertaking. This documentation creates no additional warranty or limitation beyond those terms. Third-party software is subject to its retained license notices. Nothing here removes rights that applicable law makes nonwaivable.
 
 Support and incident reporting
 
@@ -419,7 +425,7 @@ Use the project’s existing SUPPORT and SECURITY guidance for its matching repo
 
 Ending a beta exercise and document changes
 
-When an organization ends testing, it controls retention/export and removes access according to its policy. Uninstall may retain data; back up and inspect the selected removal options. Ending an exercise does not revoke rights already granted by AGPL. Later software/documentation versions must identify their changed candidate and scope; historical receipts retain their original identities. These terms do not claim that a city has accepted a contract merely by reading a manual.
+When an organization ends testing, it controls retention/export and removes access according to its policy. Uninstall may retain data; back up and inspect the selected removal options. Ending an exercise does not revoke rights already granted under an earlier license. Later software/documentation versions must identify their changed candidate and scope; historical receipts retain their original identities. These terms do not claim that a city has accepted a contract merely by reading a manual.
 
 Glossary
 
@@ -458,7 +464,7 @@ Glossary
 Alphabetical subject index
 
 - Accounts and authentication — Security and permissions.
-- AGPL and source — Terms of service and license.
+- License and source — Terms of service and license.
 - API contracts — API and integration examples.
 - Architecture — Architecture.
 - Backup — Backup recovery and maintenance.
@@ -511,4 +517,5 @@ Workflow subject index
 
 - Workflow matrix
 
-- Full AGPL text
+- Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0
+- Creative Commons Attribution 4.0: https://creativecommons.org/licenses/by/4.0/

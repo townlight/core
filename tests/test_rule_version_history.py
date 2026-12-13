@@ -7,7 +7,7 @@ concurrent append) is exercised against a real PostgreSQL instance by
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from uuid import uuid4
 
 import pytest
@@ -23,19 +23,19 @@ from townlight_core.exemptions.history import (
 
 
 def payload(**changes):
-    values = dict(
-        rule_id=uuid4(),
-        state_code="co",
-        version=1,
-        category="Synthetic fixture records",
-        rule_type="keyword",
-        rule_definition="confidential, trade secret",
-        citation_text="Synthetic fixture statute 1-1-101 (not a real citation)",
-        citation_url="https://example.invalid/fixture/1-1-101",
-        effective_from=date(2026, 1, 1),
-        retrieved_at=datetime(2026, 10, 27, 12, 0, tzinfo=timezone.utc),
-        coverage_declaration="synthetic-fixture",
-    )
+    values = {
+        "rule_id": uuid4(),
+        "state_code": "co",
+        "version": 1,
+        "category": "Synthetic fixture records",
+        "rule_type": "keyword",
+        "rule_definition": "confidential, trade secret",
+        "citation_text": "Synthetic fixture statute 1-1-101 (not a real citation)",
+        "citation_url": "https://example.invalid/fixture/1-1-101",
+        "effective_from": date(2026, 1, 1),
+        "retrieved_at": datetime(2026, 10, 27, 12, 0, tzinfo=UTC),
+        "coverage_declaration": "synthetic-fixture",
+    }
     return values | changes
 
 

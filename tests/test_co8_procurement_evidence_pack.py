@@ -8,7 +8,6 @@ from pathlib import Path
 
 import pytest
 
-
 PACK = Path("docs/evidence/co8-civiccore-procurement-evidence-pack")
 
 

@@ -104,4 +104,4 @@ async def resolve_template(
     )
 
 
-__all__ = ["resolve_template", "TOWNLIGHT_CORE_DEFAULT_APP"]
+__all__ = ["TOWNLIGHT_CORE_DEFAULT_APP", "resolve_template"]

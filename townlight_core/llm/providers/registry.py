@@ -26,15 +26,15 @@ Behavioral notes:
 
 from __future__ import annotations
 
-from typing import Callable
+from collections.abc import Callable
 
 from townlight_core.llm.providers.base import LLMProvider
 
 __all__ = [
     "PROVIDER_REGISTRY",
-    "register_provider",
     "get_provider",
     "list_providers",
+    "register_provider",
 ]
 
 

@@ -1,6 +1,8 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import ClassVar
+
 
 @dataclass
 class ParsedPage:
@@ -23,7 +25,7 @@ class ParseResult:
         return sum(len(p.text) for p in self.pages)
 
 class BaseParser(ABC):
-    supported_extensions: list[str] = []
+    supported_extensions: ClassVar[list[str]] = []
 
     @abstractmethod
     def parse(self, file_path: Path) -> ParseResult: ...

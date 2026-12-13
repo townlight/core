@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0
 """ADR-0008 must extend the catalog deferral without rewriting history.
 
 The historical ADR-0001/ADR-0004 text stays byte-identical; ADR-0008 records the actual
@@ -10,8 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import townlight_core.platform.inventory as inventory
-
+from townlight_core.platform import inventory
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -53,7 +52,7 @@ def test_inventory_module_documents_the_non_claims_it_must_uphold() -> None:
 
 
 def test_inventory_contract_is_importable_from_the_platform_namespace() -> None:
-    import townlight_core.platform as platform
+    from townlight_core import platform
 
     for name in (
         "ModuleInventory",

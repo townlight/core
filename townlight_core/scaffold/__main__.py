@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0
 """``python -m townlight_core.scaffold`` → ``townlight_core.scaffold.cli.main``."""
 
 from __future__ import annotations

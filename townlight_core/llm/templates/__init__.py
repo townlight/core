@@ -10,7 +10,6 @@ from __future__ import annotations
 # mapper configuration time. Without this, querying PromptTemplate from a session
 # where only townlight_core.llm.templates was imported raises NoReferencedTableError.
 from townlight_core.llm.registry.models import ModelRegistry  # noqa: F401
-
 from townlight_core.llm.templates.engine import RenderedPrompt, render_template
 from townlight_core.llm.templates.exceptions import (
     PromptTemplateError,
@@ -31,16 +30,16 @@ from townlight_core.llm.templates.schemas import (
 
 __all__ = [
     "OVERRIDE_REGISTRY",
-    "register_template_override",
-    "unregister_template_override",
+    "TOWNLIGHT_CORE_DEFAULT_APP",
     "PromptTemplate",
     "PromptTemplateCreate",
-    "PromptTemplateRead",
-    "RenderedPrompt",
-    "render_template",
-    "resolve_template",
-    "TOWNLIGHT_CORE_DEFAULT_APP",
     "PromptTemplateError",
     "PromptTemplateNotFoundError",
+    "PromptTemplateRead",
     "PromptTemplateRenderError",
+    "RenderedPrompt",
+    "register_template_override",
+    "render_template",
+    "resolve_template",
+    "unregister_template_override",
 ]

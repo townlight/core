@@ -16,7 +16,7 @@ def test_townlight_core_llm_imports_cleanly():
 
 def test_public_api_surface_is_complete():
     """All expected symbols are exposed at the package root."""
-    import townlight_core.llm as llm
+    from townlight_core import llm
     expected = {
         # Providers
         "LLMProvider", "PROVIDER_REGISTRY", "register_provider",
@@ -57,7 +57,7 @@ def test_public_api_has_no_cost_tracking():
 
     Token budget is allowed (context-window math). Cost/dollar/spend is not.
     """
-    import townlight_core.llm as llm
+    from townlight_core import llm
     forbidden_substrings = ("cost", "dollar", "spend", "billing", "budget_enforce")
     surface = " ".join(dir(llm)).lower()
     for sub in forbidden_substrings:

@@ -45,4 +45,4 @@ class AnthropicConfig(BaseModel):
     max_tokens: int = Field(default=4096, gt=0)
 
 
-__all__ = ["OllamaConfig", "OpenAIConfig", "AnthropicConfig"]
+__all__ = ["AnthropicConfig", "OllamaConfig", "OpenAIConfig"]

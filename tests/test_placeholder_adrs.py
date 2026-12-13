@@ -6,7 +6,6 @@ import townlight_core.catalog
 import townlight_core.exemptions
 import townlight_core.scaffold
 
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 HISTORICAL_DEFERRAL_ADRS = {

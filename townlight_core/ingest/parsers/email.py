@@ -1,10 +1,13 @@
 import email
 from email import policy
 from pathlib import Path
+from typing import ClassVar
+
 from townlight_core.ingest.parsers.base import BaseParser, ParsedPage, ParseResult
 
+
 class EmailParser(BaseParser):
-    supported_extensions = [".eml"]
+    supported_extensions: ClassVar[list[str]] = [".eml"]
 
     def parse(self, file_path: Path) -> ParseResult:
         with open(file_path, "rb") as f:

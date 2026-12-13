@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0
 """Deny-by-default, department-scoped shared authority for Core consumers.
 
 What this module is
@@ -63,25 +63,25 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from townlight_core.search import normalize_access_values, roles_grant_access
 
 __all__ = [
-    "DepartmentAuthorityError",
-    "AuthorityProvenanceError",
-    "DepartmentAccessDenied",
-    "DepartmentGrantError",
-    "DepartmentGrant",
-    "DepartmentEntitlement",
-    "DepartmentAuthority",
-    "GrantOutcome",
-    "resolve_department_authority",
-    "record_department_grant",
-    "revoke_department_grant",
-    "active_department_grants",
-    "department_grant_history",
-    "scope_search_results",
-    "authorize_export",
-    "scope_model_context_chunks",
-    "TRUSTED_AUTH_METHODS",
     "GRANT_TABLE",
     "SCOPE_PATTERN",
+    "TRUSTED_AUTH_METHODS",
+    "AuthorityProvenanceError",
+    "DepartmentAccessDenied",
+    "DepartmentAuthority",
+    "DepartmentAuthorityError",
+    "DepartmentEntitlement",
+    "DepartmentGrant",
+    "DepartmentGrantError",
+    "GrantOutcome",
+    "active_department_grants",
+    "authorize_export",
+    "department_grant_history",
+    "record_department_grant",
+    "resolve_department_authority",
+    "revoke_department_grant",
+    "scope_model_context_chunks",
+    "scope_search_results",
 ]
 
 GRANT_TABLE = "townlight_core_department_grant_events"

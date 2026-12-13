@@ -102,7 +102,7 @@ class _ManifestBase(BaseModel):
         return cleaned
 
     @model_validator(mode="after")
-    def _validate_files(self) -> "_ManifestBase":
+    def _validate_files(self) -> _ManifestBase:
         files = self.source_files + self.generated_files
         if not files:
             raise ValueError("manifest must include at least one source or generated file")
@@ -126,7 +126,7 @@ class ImportManifest(_ManifestBase):
     purpose: ImportPurpose
 
     @model_validator(mode="after")
-    def _validate_import_files(self) -> "ImportManifest":
+    def _validate_import_files(self) -> ImportManifest:
         if not self.source_files:
             raise ValueError("import manifests must include at least one source file")
         return self
@@ -138,7 +138,7 @@ class ExportManifest(_ManifestBase):
     purpose: ExportPurpose = "static_export_bundle"
 
     @model_validator(mode="after")
-    def _validate_export_files(self) -> "ExportManifest":
+    def _validate_export_files(self) -> ExportManifest:
         if not self.generated_files:
             raise ValueError("export manifests must include at least one generated file")
         return self
@@ -159,7 +159,7 @@ def _load_manifest_data(manifest: str | Path | dict[str, Any] | _ManifestBase) -
         raise ManifestValidationError(f"Manifest is not valid JSON: {manifest_path}") from exc
 
 
-def _model_for_purpose(data: dict[str, Any]) -> type[ImportManifest] | type[ExportManifest]:
+def _model_for_purpose(data: dict[str, Any]) -> type[ImportManifest | ExportManifest]:
     if data.get("purpose") == "static_export_bundle":
         return ExportManifest
     return ImportManifest

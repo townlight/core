@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0
 """Deterministic review suggestions, never an automatic disclosure decision.
 
 The caller owns authorization, rule selection and review. Jurisdiction
@@ -11,10 +11,12 @@ this single evaluator; it is not a second rule engine and it never declares a
 jurisdiction's rules complete or official.
 """
 
+import time
 from dataclasses import dataclass
 from uuid import UUID
-import time
+
 import regex
+
 from .patterns import scan_text
 
 
@@ -134,12 +136,12 @@ def evaluate(text: str, jurisdiction: str | None, *, rules=()) -> list[FlagResul
 
 
 __all__ = [
-    "Rule",
     "FlagResult",
+    "Rule",
     "RuleEvaluationError",
     "evaluate",
-    "scan_text_with_regex",
-    "scan_text_with_keywords",
     "scan_chunk_builtin",
+    "scan_text_with_keywords",
+    "scan_text_with_regex",
     "validate_rule_pattern",
 ]

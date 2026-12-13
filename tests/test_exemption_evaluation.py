@@ -1,23 +1,25 @@
 from uuid import uuid4
+
 import pytest
+
 from townlight_core.exemptions import (
     Rule,
     RuleEvaluationError,
     evaluate,
-    scan_text_with_regex,
     scan_text_with_keywords,
+    scan_text_with_regex,
 )
 
 
 def rule(**changes):
-    values = dict(
-        id=uuid4(),
-        state_code="CO",
-        category="Fixture review",
-        rule_type="keyword",
-        definition="confidential",
-        version=3,
-    )
+    values = {
+        "id": uuid4(),
+        "state_code": "CO",
+        "category": "Fixture review",
+        "rule_type": "keyword",
+        "definition": "confidential",
+        "version": 3,
+    }
     return Rule(**(values | changes))
 
 

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: Apache-2.0
 """Shared, transaction-owned municipal systems catalog.
 
 The application authenticates the caller and owns commit/rollback. This library
@@ -6,8 +6,10 @@ never discovers endpoints, connects to a vendor, or claims a connector is instal
 """
 
 from __future__ import annotations
+
 import hashlib
 import json
+
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -185,4 +187,4 @@ async def connectors_for(session: AsyncSession, domain: str) -> list[dict]:
     ]
 
 
-__all__ = ["CatalogInput", "import_catalog", "domains", "system_catalog", "connectors_for"]
+__all__ = ["CatalogInput", "connectors_for", "domains", "import_catalog", "system_catalog"]

@@ -2,18 +2,21 @@ import asyncio
 import hashlib
 import tempfile
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 
-from sqlalchemy import select, delete
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from townlight_core.ingest.chunker import chunk_pages
 from townlight_core.ingest.embedder import embed_batch
-from townlight_core.ingest.parsers import detect_parser, is_image_file
-from townlight_core.ingest.llm_extractor import extract_text_from_image, extract_text_from_scanned_pdf
+from townlight_core.ingest.llm_extractor import (
+    extract_text_from_image,
+    extract_text_from_scanned_pdf,
+)
 from townlight_core.ingest.models import Document, DocumentChunk, IngestionStatus
+from townlight_core.ingest.parsers import detect_parser, is_image_file
 
 
 class IngestHandler(Protocol):
@@ -124,7 +127,7 @@ async def ingest_file(
         if not chunks:
             doc.ingestion_status = IngestionStatus.COMPLETED
             doc.chunk_count = 0
-            doc.ingested_at = datetime.now(timezone.utc)
+            doc.ingested_at = datetime.now(UTC)
             await session.commit()
             return doc
 
@@ -144,7 +147,7 @@ async def ingest_file(
 
         doc.ingestion_status = IngestionStatus.COMPLETED
         doc.chunk_count = len(chunks)
-        doc.ingested_at = datetime.now(timezone.utc)
+        doc.ingested_at = datetime.now(UTC)
         await session.commit()
 
     except Exception as e:
@@ -210,7 +213,7 @@ async def ingest_structured_record(
             )
             existing.file_hash = file_hash
             existing.file_size = len(content_bytes)
-            existing.updated_at = datetime.now(timezone.utc)
+            existing.updated_at = datetime.now(UTC)
             existing.ingestion_status = IngestionStatus.PROCESSING
             existing.connector_type = connector_type
             await session.flush()
@@ -238,7 +241,7 @@ async def ingest_structured_record(
                     )
                 existing.ingestion_status = IngestionStatus.COMPLETED
                 existing.chunk_count = len(chunks)
-                existing.ingested_at = datetime.now(timezone.utc)
+                existing.ingested_at = datetime.now(UTC)
             except Exception as e:
                 existing.ingestion_status = IngestionStatus.FAILED
                 existing.ingestion_error = str(e)[:2000]
@@ -283,7 +286,7 @@ async def ingest_structured_record(
                     )
             doc.ingestion_status = IngestionStatus.COMPLETED
             doc.chunk_count = len(chunks)
-            doc.ingested_at = datetime.now(timezone.utc)
+            doc.ingested_at = datetime.now(UTC)
         except Exception as e:
             doc.ingestion_status = IngestionStatus.FAILED
             doc.ingestion_error = str(e)[:2000]
@@ -362,7 +365,7 @@ async def ingest_directory(
                 embed_model=embed_model,
             )
             stats["processed"] += 1
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             stats["failed"] += 1
             stats["errors"].append({"file": str(file_path), "error": str(e)})
 

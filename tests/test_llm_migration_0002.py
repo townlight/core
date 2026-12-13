@@ -21,15 +21,14 @@ testcontainers = pytest.importorskip(
     "testcontainers.postgres",
     reason="testcontainers[postgres] not installed; install dev extras to run migration tests",
 )
-from tests._postgres_fixture import postgres_fixture  # noqa: E402
-
 import townlight_core  # noqa: E402
+from tests._postgres_fixture import postgres_fixture  # noqa: E402
 from townlight_core.migrations.runner import current_revision, upgrade_to_head  # noqa: E402
 from townlight_core.migrations.versions.townlight_core_0001_baseline_v1 import (  # noqa: E402
     _SHARED_TABLE_ORDER,
 )
 
-EXPECTED_HEAD = "townlight_core_0009"
+EXPECTED_HEAD = "townlight_core_0013"
 
 _ALEMBIC_INI = Path(townlight_core.__file__).parent / "migrations" / "alembic.ini"
 
@@ -43,7 +42,7 @@ def _docker_available() -> bool:
 
         docker.from_env().ping()
         return True
-    except Exception:
+    except Exception:  # noqa: BLE001
         return False
 
 
@@ -90,7 +89,8 @@ def _upgrade_to_revision(pg_container, revision: str) -> None:
     Mirrors the runner's pattern but calls command.upgrade(cfg, revision)
     instead of "head", so tests can apply only part of the migration chain.
     """
-    from alembic import command, config as alembic_config
+    from alembic import command
+    from alembic import config as alembic_config
 
     url = pg_container.get_connection_url()
     eng = sa.create_engine(url, future=True)

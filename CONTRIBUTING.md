@@ -151,6 +151,6 @@ fix and disclosure timeline with you.
 ## License
 
 By contributing, you agree your contribution is licensed under
-AGPL-3.0-only;
+Apache-2.0;
 documentation contributions are licensed under CC BY 4.0. See
 [LICENSE](LICENSE).

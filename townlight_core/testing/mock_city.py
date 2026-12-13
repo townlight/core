@@ -1049,7 +1049,7 @@ def run_mock_city_contract_suite(*, base_url: str = "https://mock-city.example.g
                 source_url=f"{base_url}{contract.path.replace('{Client}', 'brookfield')}",
                 changed_since=MOCK_CITY_CHANGED_SINCE,
             )
-        except Exception as exc:  # pragma: no cover - defensive safety net for CLI output.
+        except Exception as exc:  # pragma: no cover - defensive safety net for CLI output.  # noqa: BLE001
             checks.append(
                 MockCityContractCheck(
                     connector=contract.connector,
@@ -1089,7 +1089,7 @@ def run_mock_city_idp_contract_suite() -> list[MockCityIdpCheck]:
             audience=contract.audience,
             issuer=contract.issuer,
         )
-    except Exception as exc:  # pragma: no cover - defensive CLI reporting.
+    except Exception as exc:  # pragma: no cover - defensive CLI reporting.  # noqa: BLE001
         return [
             MockCityIdpCheck(
                 provider=contract.provider,
