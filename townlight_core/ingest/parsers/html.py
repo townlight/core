@@ -1,9 +1,13 @@
 from pathlib import Path
+from typing import ClassVar
+
 from bs4 import BeautifulSoup
+
 from townlight_core.ingest.parsers.base import BaseParser, ParsedPage, ParseResult
 
+
 class HtmlParser(BaseParser):
-    supported_extensions = [".html", ".htm"]
+    supported_extensions: ClassVar[list[str]] = [".html", ".htm"]
 
     def parse(self, file_path: Path) -> ParseResult:
         raw = file_path.read_text(encoding="utf-8", errors="replace")

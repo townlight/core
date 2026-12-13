@@ -1,9 +1,9 @@
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
-from townlight_core.ingest import embedder
-from townlight_core.ingest import ingest_bytes, register_handler
+from townlight_core.ingest import embedder, ingest_bytes, register_handler
 from townlight_core.ingest.chunker import chunk_pages
 from townlight_core.ingest.parsers import detect_parser
 
@@ -35,7 +35,7 @@ def test_shared_ingest_exports_pdf_parser_and_sentence_chunks() -> None:
 
 def test_register_handler_takes_precedence_for_custom_suffix() -> None:
     class CustomParser:
-        supported_extensions = [".citycode"]
+        supported_extensions: ClassVar[list[str]] = [".citycode"]
 
         def parse(self, file_path: Path):  # pragma: no cover - registry proof only
             raise AssertionError(file_path)
@@ -57,7 +57,7 @@ async def test_ingest_bytes_uses_ingest_file_path(monkeypatch: pytest.MonkeyPatc
         class FakeDocument:
             filename = ""
             source_path = ""
-            metadata_ = {}
+            metadata_: ClassVar[dict] = {}
 
         return FakeDocument()
 

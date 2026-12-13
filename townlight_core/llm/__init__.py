@@ -16,6 +16,21 @@ performed at import time.
 """
 from __future__ import annotations
 
+# Context utilities (Step 3d)
+from townlight_core.llm.context import (
+    DEFAULT_CONTEXT_WINDOW,
+    ContextBlock,
+    TokenBudget,
+    assemble_context,
+    blocks_to_prompt,
+    count_tokens,
+    estimate_tokens,
+    sanitize_for_llm,
+)
+
+# Provider factory (Step 3 audit fix — PROVIDER-CONFIG-001)
+from townlight_core.llm.factory import CONFIG_SCHEMAS, build_provider
+
 # Providers (Step 3b)
 from townlight_core.llm.providers import (
     PROVIDER_REGISTRY,
@@ -29,26 +44,6 @@ from townlight_core.llm.providers import (
     get_provider,
     list_providers,
     register_provider,
-)
-
-# Provider factory (Step 3 audit fix — PROVIDER-CONFIG-001)
-from townlight_core.llm.factory import CONFIG_SCHEMAS, build_provider
-
-# Templates (Step 3a + 3c)
-from townlight_core.llm.templates import (
-    TOWNLIGHT_CORE_DEFAULT_APP,
-    OVERRIDE_REGISTRY,
-    PromptTemplate,
-    PromptTemplateCreate,
-    PromptTemplateError,
-    PromptTemplateNotFoundError,
-    PromptTemplateRead,
-    PromptTemplateRenderError,
-    RenderedPrompt,
-    register_template_override,
-    render_template,
-    resolve_template,
-    unregister_template_override,
 )
 
 # Registry (Step 3a + 3d)
@@ -65,18 +60,6 @@ from townlight_core.llm.registry import (
     require_active_model,
 )
 
-# Context utilities (Step 3d)
-from townlight_core.llm.context import (
-    DEFAULT_CONTEXT_WINDOW,
-    ContextBlock,
-    TokenBudget,
-    assemble_context,
-    blocks_to_prompt,
-    count_tokens,
-    estimate_tokens,
-    sanitize_for_llm,
-)
-
 # Structured output (Step 3d)
 from townlight_core.llm.structured import (
     DEFAULT_MAX_ATTEMPTS,
@@ -84,58 +67,75 @@ from townlight_core.llm.structured import (
     StructuredOutputFailure,
 )
 
+# Templates (Step 3a + 3c)
+from townlight_core.llm.templates import (
+    OVERRIDE_REGISTRY,
+    TOWNLIGHT_CORE_DEFAULT_APP,
+    PromptTemplate,
+    PromptTemplateCreate,
+    PromptTemplateError,
+    PromptTemplateNotFoundError,
+    PromptTemplateRead,
+    PromptTemplateRenderError,
+    RenderedPrompt,
+    register_template_override,
+    render_template,
+    resolve_template,
+    unregister_template_override,
+)
+
 __all__ = [
+    "CONFIG_SCHEMAS",
+    "DEFAULT_CONTEXT_WINDOW",
+    "DEFAULT_MAX_ATTEMPTS",
+    "OVERRIDE_REGISTRY",
+    "PROVIDER_REGISTRY",
+    "TOWNLIGHT_CORE_DEFAULT_APP",
+    "AnthropicConfig",
+    "AnthropicProvider",
+    "ContextBlock",
     # Providers
     "LLMProvider",
-    "PROVIDER_REGISTRY",
-    "register_provider",
-    "get_provider",
-    "list_providers",
-    "OllamaProvider",
-    "OpenAIProvider",
-    "AnthropicProvider",
-    "OllamaConfig",
-    "OpenAIConfig",
-    "AnthropicConfig",
-    # Provider factory
-    "build_provider",
-    "CONFIG_SCHEMAS",
-    # Templates
-    "PromptTemplate",
-    "PromptTemplateCreate",
-    "PromptTemplateRead",
-    "RenderedPrompt",
-    "render_template",
-    "resolve_template",
-    "TOWNLIGHT_CORE_DEFAULT_APP",
-    "PromptTemplateError",
-    "PromptTemplateNotFoundError",
-    "PromptTemplateRenderError",
-    "OVERRIDE_REGISTRY",
-    "register_template_override",
-    "unregister_template_override",
+    "MissingModelError",
     # Registry
     "ModelRegistry",
     "ModelRegistryCreate",
     "ModelRegistryRead",
-    "ModelRegistryUpdate",
-    "model_registry_router",
-    "MissingModelError",
     "ModelRegistryServiceError",
-    "get_active_model",
-    "require_active_model",
-    "get_active_model_context_window",
-    # Context utilities
-    "TokenBudget",
-    "ContextBlock",
-    "estimate_tokens",
-    "count_tokens",
-    "sanitize_for_llm",
-    "assemble_context",
-    "blocks_to_prompt",
-    "DEFAULT_CONTEXT_WINDOW",
+    "ModelRegistryUpdate",
+    "OllamaConfig",
+    "OllamaProvider",
+    "OpenAIConfig",
+    "OpenAIProvider",
+    # Templates
+    "PromptTemplate",
+    "PromptTemplateCreate",
+    "PromptTemplateError",
+    "PromptTemplateNotFoundError",
+    "PromptTemplateRead",
+    "PromptTemplateRenderError",
+    "RenderedPrompt",
     # Structured output
     "StructuredOutput",
     "StructuredOutputFailure",
-    "DEFAULT_MAX_ATTEMPTS",
+    # Context utilities
+    "TokenBudget",
+    "assemble_context",
+    "blocks_to_prompt",
+    # Provider factory
+    "build_provider",
+    "count_tokens",
+    "estimate_tokens",
+    "get_active_model",
+    "get_active_model_context_window",
+    "get_provider",
+    "list_providers",
+    "model_registry_router",
+    "register_provider",
+    "register_template_override",
+    "render_template",
+    "require_active_model",
+    "resolve_template",
+    "sanitize_for_llm",
+    "unregister_template_override",
 ]

@@ -75,7 +75,7 @@ def test_validate_bundle_detects_sha256sums_count_mismatch(tmp_path) -> None:
 
 
 def test_export_bundle_utilities_are_offline(monkeypatch, tmp_path) -> None:
-    def fail_network(*args, **kwargs):  # noqa: ANN002, ANN003
+    def fail_network(*args, **kwargs):
         raise AssertionError("export bundle utilities must not open network sockets")
 
     monkeypatch.setattr(socket, "create_connection", fail_network)

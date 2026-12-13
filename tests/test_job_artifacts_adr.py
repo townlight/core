@@ -5,8 +5,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import townlight_core.tasks.artifacts as artifacts
-
+from townlight_core.tasks import artifacts
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -73,7 +72,7 @@ def test_artifact_module_documents_the_non_claims_it_must_uphold() -> None:
 
 
 def test_artifact_contract_is_importable_from_the_tasks_namespace() -> None:
-    import townlight_core.tasks as tasks
+    from townlight_core import tasks
 
     for name in (
         "ArtifactProposal",
@@ -94,7 +93,7 @@ def test_artifact_contract_is_importable_from_the_tasks_namespace() -> None:
 
 
 def test_queue_require_active_claim_is_exported_without_a_second_engine() -> None:
-    import townlight_core.platform as platform
+    from townlight_core import platform
 
     assert "require_active_claim" in platform.__all__
     assert hasattr(platform, "require_active_claim")

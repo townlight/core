@@ -138,9 +138,9 @@ def validate_odbc_connection_string(connection_string: str, allowlist: Iterable[
 
 
 __all__ = [
-    "BLOCK_REASON",
     "BLOCKED_HOSTNAMES",
     "BLOCKED_NETWORKS",
+    "BLOCK_REASON",
     "ODBC_HOST_KEYS",
     "extract_odbc_host",
     "is_blocked_host",

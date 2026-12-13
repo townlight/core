@@ -72,9 +72,9 @@ async def get_active_model_context_window(session: AsyncSession) -> int:
 
 
 __all__ = [
-    "ModelRegistryServiceError",
     "MissingModelError",
+    "ModelRegistryServiceError",
     "get_active_model",
-    "require_active_model",
     "get_active_model_context_window",
+    "require_active_model",
 ]

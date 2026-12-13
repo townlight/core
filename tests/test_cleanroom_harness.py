@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
-
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -83,7 +82,7 @@ def test_offline_smoke_requires_candidate_version(
     )
 
     result = subprocess.run(
-        [sys.executable, "-c", smoke], cwd=tmp_path, capture_output=True, text=True
+        [sys.executable, "-c", smoke], cwd=tmp_path, capture_output=True, text=True, check=False
     )
 
     if runtime_version == "9.8.7":

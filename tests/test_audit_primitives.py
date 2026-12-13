@@ -7,12 +7,12 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from townlight_core.audit import (
+    ZERO_HASH,
     AuditActor,
     AuditEvent,
     AuditHashChain,
     AuditSubject,
     PersistedAuditLogEntry,
-    ZERO_HASH,
     compute_persisted_audit_hash,
     record_event,
     verify_chain,

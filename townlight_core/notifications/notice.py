@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
-
 SPECIAL_NOTICE_TYPES = {"special", "emergency"}
 
 
@@ -149,10 +148,10 @@ def _status_for_warnings(warnings: list[NoticeComplianceWarning]) -> int:
 
 
 __all__ = [
+    "SPECIAL_NOTICE_TYPES",
     "DeadlinePlan",
     "NoticeComplianceResult",
     "NoticeComplianceWarning",
-    "SPECIAL_NOTICE_TYPES",
     "build_deadline_plan",
     "evaluate_notice_compliance",
 ]

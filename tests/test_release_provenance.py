@@ -3,14 +3,13 @@ from __future__ import annotations
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 
 from townlight_core.release_provenance import (
     GitHubProvenanceClient,
     build_release_attestation,
     canonical_json_bytes,
 )
-
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PROVENANCE_SCRIPT = REPO_ROOT / "scripts" / "verify-release-provenance.py"
@@ -81,7 +80,7 @@ def test_github_provenance_client_uses_public_api_without_gh_cli(
     captured: dict[str, Any] = {}
 
     class FakeResponse:
-        def __enter__(self) -> "FakeResponse":
+        def __enter__(self) -> Self:
             return self
 
         def __exit__(self, *args: object) -> None:

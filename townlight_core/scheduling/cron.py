@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from croniter import CroniterBadCronError, croniter
 
-UTC = timezone.utc
 DEFAULT_MIN_INTERVAL_MINUTES = 5
 DEFAULT_SAMPLE_TICKS = 2016
 

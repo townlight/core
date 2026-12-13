@@ -35,25 +35,24 @@ from townlight_core.tasks.artifacts import (
     verify_artifact_file,
 )
 
-
 SOURCE = SourceBinding(
     sha256=hashlib.sha256(b"synthetic source").hexdigest(), label="synthetic-source.txt"
 )
 
 
 def make_task(**overrides) -> LocalTaskEnvelope:
-    values = dict(
-        task_id="task-1",
-        module_id="meetings",
-        task_type="ingest.media.derive",
-        status="running",
-        payload={},
-        attempt_count=0,
-        queued_at=datetime.now(UTC),
-        audit_subject_id="staff@example.gov",
-        claim_token="a" * 32,
-        lease_expires_at=datetime.now(UTC) + timedelta(seconds=300),
-    )
+    values = {
+        "task_id": "task-1",
+        "module_id": "meetings",
+        "task_type": "ingest.media.derive",
+        "status": "running",
+        "payload": {},
+        "attempt_count": 0,
+        "queued_at": datetime.now(UTC),
+        "audit_subject_id": "staff@example.gov",
+        "claim_token": "a" * 32,
+        "lease_expires_at": datetime.now(UTC) + timedelta(seconds=300),
+    }
     values.update(overrides)
     return LocalTaskEnvelope(**values)
 
@@ -70,7 +69,7 @@ class FakeSession:
     def add(self, record: JobArtifact) -> None:
         self.rows.append(record)
 
-    async def scalars(self, statement):  # noqa: ANN001
+    async def scalars(self, statement):
         task_id = statement.compile().params.get("task_id_1")
         return [row for row in self.rows if row.task_id == task_id]
 
@@ -93,12 +92,11 @@ def store(tmp_path: Path) -> ArtifactStore:
 def _fake_claim_and_lookup(monkeypatch: pytest.MonkeyPatch):
     """Replace the two session-facing calls with in-memory equivalents."""
 
-    async def fake_require(session, task_id, *, claim_token, now=None):  # noqa: ANN001
+    async def fake_require(session, task_id, *, claim_token, now=None):
         if session.stale:
             raise StaleTaskClaim("Job ownership expired, cancelled or changed")
-        return None
 
-    async def fake_existing(session, task_id, name):  # noqa: ANN001
+    async def fake_existing(session, task_id, name):
         for row in session.rows:
             if row.task_id == task_id and row.artifact_name == name:
                 return row
@@ -336,7 +334,7 @@ def test_unknown_refusal_reason_is_rejected() -> None:
 
 
 def test_artifact_namespace_is_importable_and_exported() -> None:
-    import townlight_core.tasks as tasks
+    from townlight_core import tasks
 
     for name in (
         "ArtifactProposal",

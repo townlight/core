@@ -9,12 +9,13 @@ once behavior for a remote system that cannot participate in the transaction.
 import asyncio
 import contextlib
 import inspect
+
 from townlight_core.platform.task_queue import (
+    StaleTaskClaim,
     claim_next_local_task,
     complete_local_task,
     fail_local_task,
     renew_local_task,
-    StaleTaskClaim,
 )
 from townlight_core.platform.tasks import TaskRetryPolicy
 
@@ -60,7 +61,7 @@ async def run_leased_task(
         await active
     except StaleTaskClaim:
         return None
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         error = f"{type(exc).__name__}: {str(exc)[:500]}"
     finally:
         for pending in (active, beat):

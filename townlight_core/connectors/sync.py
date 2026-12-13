@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 from typing import Literal, TypeVar
 
 import httpx
+
 from townlight_core.scheduling import compute_next_sync_at
 
 logger = logging.getLogger(__name__)

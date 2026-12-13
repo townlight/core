@@ -58,22 +58,22 @@ from townlight_core.platform.modules import (
 )
 
 __all__ = [
-    "ModuleInventoryError",
-    "UnknownModuleError",
-    "StaleInventoryError",
-    "InventoryConflictError",
-    "ModuleInventoryEntry",
-    "ModuleInventory",
-    "ModuleRecommendation",
-    "InventoryOutcome",
-    "record_inventory",
-    "current_inventory",
-    "inventory_revision",
-    "inventory_history",
-    "require_installed",
-    "module_recommendations",
-    "HEAD_TABLE",
     "ENTRY_TABLE",
+    "HEAD_TABLE",
+    "InventoryConflictError",
+    "InventoryOutcome",
+    "ModuleInventory",
+    "ModuleInventoryEntry",
+    "ModuleInventoryError",
+    "ModuleRecommendation",
+    "StaleInventoryError",
+    "UnknownModuleError",
+    "current_inventory",
+    "inventory_history",
+    "inventory_revision",
+    "module_recommendations",
+    "record_inventory",
+    "require_installed",
 ]
 
 HEAD_TABLE = "townlight_core_module_inventory"

@@ -23,7 +23,11 @@ from pydantic import ValidationError
 
 import townlight_core.scaffold
 from townlight_core.auth.roles import role_ids
-from townlight_core.platform import ModuleManifest, build_module_registry, validate_windows_local_manifest
+from townlight_core.platform import (
+    ModuleManifest,
+    build_module_registry,
+    validate_windows_local_manifest,
+)
 from townlight_core.scaffold import (
     InvalidModuleSpecError,
     ModuleSpec,

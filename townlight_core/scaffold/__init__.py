@@ -37,13 +37,13 @@ from townlight_core.scaffold.spec import (
 
 __all__ = [
     "GENERATOR_VERSION",
+    "SLICE_LINES",
     "GenerationResult",
     "InvalidModuleSpecError",
     "ModuleSpec",
     "PathContainmentError",
     "PlannedFile",
     "ProjectPlan",
-    "SLICE_LINES",
     "ScaffoldError",
     "ScaffoldOptions",
     "SliceLine",

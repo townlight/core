@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
-
 DELTA_QUERY_PARAMS = {
     "granicus": "modifiedSince",
     "legistar": "LastModifiedDate",

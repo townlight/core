@@ -344,7 +344,10 @@ def test_receipt_is_bounded_and_does_not_leak_the_subject():
 def test_grant_writes_refuse_a_malformed_scope(scope):
     import asyncio
 
-    from townlight_core.auth.department_scope import active_department_grants, record_department_grant
+    from townlight_core.auth.department_scope import (
+        active_department_grants,
+        record_department_grant,
+    )
 
     async def write():
         # ``session=None`` is never touched: the scope is validated before any query.

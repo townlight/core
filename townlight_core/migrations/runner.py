@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 _ALEMBIC_INI = Path(__file__).with_name("alembic.ini")
 
 
-def upgrade_to_head(connection: "Connection | None" = None) -> None:
+def upgrade_to_head(connection: Connection | None = None) -> None:
     """Upgrade townlight_core's migration chain to head.
 
     **Always opens its own synchronous SQLAlchemy connection from the
@@ -42,6 +42,7 @@ def upgrade_to_head(connection: "Connection | None" = None) -> None:
     its own sync alembic invocation.
     """
     import os
+
     from sqlalchemy import create_engine
 
     url = os.environ.get("DATABASE_URL")
@@ -58,7 +59,7 @@ def upgrade_to_head(connection: "Connection | None" = None) -> None:
            .replace("postgres+asyncpg", "postgresql+psycopg2")
            .replace("postgresql+asyncpg", "postgresql+psycopg2")
     )
-    if sync_url.startswith("postgresql://") or sync_url.startswith("postgres://"):
+    if sync_url.startswith(("postgresql://", "postgres://")):
         sync_url = sync_url.replace("postgresql://", "postgresql+psycopg2://", 1)
         sync_url = sync_url.replace("postgres://", "postgresql+psycopg2://", 1)
 
@@ -72,7 +73,7 @@ def upgrade_to_head(connection: "Connection | None" = None) -> None:
         engine.dispose()
 
 
-def current_revision(connection: "Connection") -> str | None:
+def current_revision(connection: Connection) -> str | None:
     """Return townlight_core's current Alembic revision on this connection, or None if unstamped.
 
     Reads from the `alembic_version_townlight_core` version table so it does not

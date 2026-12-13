@@ -74,4 +74,3 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Preserve the grant ledger; recover through backup/restore rather than deletion."""
-    pass

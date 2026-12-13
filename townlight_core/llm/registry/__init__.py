@@ -31,14 +31,14 @@ from townlight_core.llm.registry.service import (
 )
 
 __all__ = [
+    "MissingModelError",
     "ModelRegistry",
     "ModelRegistryCreate",
     "ModelRegistryRead",
-    "ModelRegistryUpdate",
-    "model_registry_router",
-    "MissingModelError",
     "ModelRegistryServiceError",
+    "ModelRegistryUpdate",
     "get_active_model",
-    "require_active_model",
     "get_active_model_context_window",
+    "model_registry_router",
+    "require_active_model",
 ]

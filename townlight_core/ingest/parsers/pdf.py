@@ -1,9 +1,13 @@
 from pathlib import Path
+from typing import ClassVar
+
 import pdfplumber
+
 from townlight_core.ingest.parsers.base import BaseParser, ParsedPage, ParseResult
 
+
 class PdfParser(BaseParser):
-    supported_extensions = [".pdf"]
+    supported_extensions: ClassVar[list[str]] = [".pdf"]
 
     def parse(self, file_path: Path) -> ParseResult:
         pages = []

@@ -1,4 +1,5 @@
 from pathlib import Path
+
 from townlight_core.ingest.parsers.base import BaseParser, ParseResult
 from townlight_core.ingest.parsers.csv_parser import CsvParser
 from townlight_core.ingest.parsers.docx import DocxParser
@@ -20,4 +21,4 @@ def detect_parser(file_path: Path) -> BaseParser | None:
 def is_image_file(file_path: Path) -> bool:
     return file_path.suffix.lower() in IMAGE_EXTENSIONS
 
-__all__ = ["detect_parser", "is_image_file", "ParseResult", "BaseParser"]
+__all__ = ["BaseParser", "ParseResult", "detect_parser", "is_image_file"]

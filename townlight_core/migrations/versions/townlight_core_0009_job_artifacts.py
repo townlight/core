@@ -68,4 +68,4 @@ def upgrade() -> None:
 def downgrade() -> None:
     """Preserve artifact acceptance receipts; recover through backup/restore."""
 
-    return None
+    return
