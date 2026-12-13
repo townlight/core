@@ -17,7 +17,6 @@ testcontainers = pytest.importorskip(
     reason="testcontainers[postgres] not installed; install dev extras to run idempotency tests",
 )
 from tests._postgres_fixture import postgres_fixture  # noqa: E402
-
 from townlight_core.migrations.runner import current_revision, upgrade_to_head  # noqa: E402
 from townlight_core.migrations.versions.townlight_core_0001_baseline_v1 import (  # noqa: E402
     _SHARED_TABLE_ORDER,
@@ -40,7 +39,7 @@ def _docker_available() -> bool:
 
         docker.from_env().ping()
         return True
-    except Exception:
+    except Exception:  # noqa: BLE001
         return False
 
 

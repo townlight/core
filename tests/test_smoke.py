@@ -1,7 +1,7 @@
 """Smoke test - proves the package is importable and version-tagged."""
 
-from pathlib import Path
 import tomllib
+from pathlib import Path
 
 
 def test_import_townlight_core() -> None:

@@ -8,10 +8,8 @@ fusion helper for hybrid search result merging.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
-from collections.abc import Hashable, Sequence
+from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from typing import TypeVar
-
 
 SearchResultId = TypeVar("SearchResultId", bound=Hashable)
 AccessRecord = TypeVar("AccessRecord")

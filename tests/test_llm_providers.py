@@ -18,16 +18,15 @@ import pytest
 import respx
 
 from townlight_core.llm.providers import (
+    PROVIDER_REGISTRY,
     AnthropicProvider,
     LLMProvider,
     OllamaProvider,
     OpenAIProvider,
-    PROVIDER_REGISTRY,
     get_provider,
     list_providers,
     register_provider,
 )
-
 
 # ---------------------------------------------------------------------------
 # Registry tests
@@ -321,8 +320,9 @@ def test_ollama_config_defaults():
 
 def test_openai_config_requires_api_key():
     """OpenAIConfig.api_key is required and must be non-empty."""
-    from townlight_core.llm.providers import OpenAIConfig
     from pydantic import ValidationError
+
+    from townlight_core.llm.providers import OpenAIConfig
     with pytest.raises(ValidationError):
         OpenAIConfig()  # missing api_key
     with pytest.raises(ValidationError):
@@ -331,8 +331,9 @@ def test_openai_config_requires_api_key():
 
 def test_anthropic_config_requires_api_key_and_positive_max_tokens():
     """AnthropicConfig validates api_key and max_tokens > 0."""
-    from townlight_core.llm.providers import AnthropicConfig
     from pydantic import ValidationError
+
+    from townlight_core.llm.providers import AnthropicConfig
     with pytest.raises(ValidationError):
         AnthropicConfig()  # missing api_key
     with pytest.raises(ValidationError):

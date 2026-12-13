@@ -10,8 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import townlight_core.platform.inventory as inventory
-
+from townlight_core.platform import inventory
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -53,7 +52,7 @@ def test_inventory_module_documents_the_non_claims_it_must_uphold() -> None:
 
 
 def test_inventory_contract_is_importable_from_the_platform_namespace() -> None:
-    import townlight_core.platform as platform
+    from townlight_core import platform
 
     for name in (
         "ModuleInventory",

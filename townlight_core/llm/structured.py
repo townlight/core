@@ -70,7 +70,7 @@ class StructuredOutput(Generic[ModelT]):
         """JSON-schema description appended to the system prompt."""
         try:
             schema = self.model_cls.model_json_schema()
-        except Exception:
+        except Exception:  # noqa: BLE001
             schema = {}
         return (
             "\n\nReturn your answer as a single JSON object that conforms exactly "
@@ -89,8 +89,7 @@ class StructuredOutput(Generic[ModelT]):
             if first_newline != -1:
                 text = text[first_newline + 1 :]
             # Remove trailing fence
-            if text.endswith("```"):
-                text = text[:-3]
+            text = text.removesuffix("```")
         return text.strip()
 
     async def generate(
@@ -170,7 +169,7 @@ class StructuredOutput(Generic[ModelT]):
 
 
 __all__ = [
+    "DEFAULT_MAX_ATTEMPTS",
     "StructuredOutput",
     "StructuredOutputFailure",
-    "DEFAULT_MAX_ATTEMPTS",
 ]

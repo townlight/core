@@ -19,7 +19,6 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Protocol
 
-
 ATTESTATION_SCHEMA_VERSION = 1
 GITHUB_ACTIONS_ISSUER = "https://token.actions.githubusercontent.com"
 WEB_FLOW_KEY_ID = "B5690EEEBB952194"

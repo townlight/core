@@ -76,8 +76,8 @@ def is_encrypted(value: Any) -> bool:
 
 
 __all__ = [
-    "AtRestDecryptionError",
     "ENVELOPE_VERSION",
+    "AtRestDecryptionError",
     "build_fernet",
     "decrypt_json",
     "encrypt_json",

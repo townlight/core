@@ -80,7 +80,6 @@ from townlight_core.migrations.guards import (
     idempotent_drop_constraint,
 )
 
-
 # Alembic identifiers --------------------------------------------------------
 
 revision = "townlight_core_0002"
@@ -146,4 +145,4 @@ def downgrade() -> None:
     Use database-level restore instead.
     """
     # Intentional no-op. See module docstring.
-    return None
+    return

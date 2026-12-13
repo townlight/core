@@ -2,6 +2,7 @@ import logging
 import tempfile
 import zipfile
 from pathlib import Path
+from typing import ClassVar
 
 from openpyxl import load_workbook
 
@@ -16,7 +17,7 @@ _XLSX_VBA_ENTRIES = {"xl/vbaproject.bin"}
 class XlsxParser(BaseParser):
     # .xls (legacy BIFF8 binary) excluded — not ZIP-based, macros cannot be
     # stripped with the ZIP approach.  Blocklisted per pre-Phase 3 audit.
-    supported_extensions = [".xlsx", ".xlsm"]
+    supported_extensions: ClassVar[list[str]] = [".xlsx", ".xlsm"]
 
     @staticmethod
     def _strip_macros(file_path: Path) -> tuple[Path | None, list[str]]:
@@ -30,9 +31,8 @@ class XlsxParser(BaseParser):
                 found = [n for n in zin.namelist() if n.lower() in _XLSX_VBA_ENTRIES]
                 if not found:
                     return None, []
-                tmp = tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False)
-                tmp_path = Path(tmp.name)
-                tmp.close()
+                with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tmp:
+                    tmp_path = Path(tmp.name)
                 with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as zout:
                     for item in zin.namelist():
                         if item.lower() not in _XLSX_VBA_ENTRIES:

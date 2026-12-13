@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from townlight_core.ingest import (
-    CitedSentence,
     CitationValidationError,
+    CitedSentence,
     DiscoveredRecord,
     FetchedDocument,
     HealthCheckResult,

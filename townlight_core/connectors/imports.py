@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-
 SUPPORTED_CONNECTORS = ("granicus", "legistar", "novusagenda", "primegov")
 
 
@@ -206,9 +205,9 @@ _CONNECTOR_IMPORTERS = {
 
 
 __all__ = [
+    "SUPPORTED_CONNECTORS",
     "ConnectorImportError",
     "ImportedAgendaItem",
     "ImportedMeeting",
-    "SUPPORTED_CONNECTORS",
     "import_meeting_payload",
 ]

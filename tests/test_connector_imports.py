@@ -5,12 +5,11 @@ from __future__ import annotations
 import pytest
 
 from townlight_core.connectors import (
+    SUPPORTED_CONNECTORS,
     ConnectorImportError,
     ImportedAgendaItem,
-    SUPPORTED_CONNECTORS,
     import_meeting_payload,
 )
-
 
 CONNECTOR_PAYLOADS = {
     "granicus": {

@@ -72,4 +72,3 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Preserve declared inventory; recover through backup/restore rather than deletion."""
-    pass

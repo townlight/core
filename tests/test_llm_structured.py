@@ -169,7 +169,7 @@ def test_structured_output_no_live_calls() -> None:
     this no-op test simply imports the helper module to confirm it loads
     without pulling in httpx-bound live clients at import time.
     """
-    from townlight_core.llm import structured as _structured  # noqa: F401
+    from townlight_core.llm import structured as _structured
 
     assert _structured.StructuredOutput is StructuredOutput
     assert _structured.StructuredOutputFailure is StructuredOutputFailure

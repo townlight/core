@@ -14,7 +14,6 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-
 _ENV_VAR = "TOWNLIGHT_CORE_SUITE_SESSION_SECRET"
 _REVOCATION_FILE_ENV_VAR = "TOWNLIGHT_CORE_SUITE_SESSION_REVOCATION_FILE"
 _DEFAULT_TOKEN_TTL = timedelta(minutes=15)

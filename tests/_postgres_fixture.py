@@ -1,7 +1,8 @@
 """Disposable real PostgreSQL databases for hosted Windows and Docker tests."""
-from contextlib import contextmanager
 import os
 import uuid
+from contextlib import contextmanager
+
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 

@@ -196,9 +196,12 @@ def verify_checkpoint(
 
     payload_chain_id = signed.payload.get("chain_id")
     chain_scope = _chain_scope(chain)
-    if payload_chain_id is not None and chain_scope is not None:
-        if str(payload_chain_id) != chain_scope:
-            raise CheckpointVerificationError(
+    if (
+        payload_chain_id is not None
+        and chain_scope is not None
+        and str(payload_chain_id) != chain_scope
+    ):
+        raise CheckpointVerificationError(
                 f"checkpoint is for chain {payload_chain_id!r}, "
                 f"not {chain_scope!r}"
             )

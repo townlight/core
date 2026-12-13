@@ -7,7 +7,6 @@ import sys
 from pathlib import Path
 from typing import Any
 
-
 REQUIRED_FIELDS = {
     "tag",
     "published_at",

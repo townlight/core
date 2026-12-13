@@ -21,4 +21,3 @@ def upgrade():
 
 def downgrade():
     """Preserve catalog history; recover through backup/restore rather than deletion."""
-    pass

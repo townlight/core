@@ -13,6 +13,7 @@ from townlight_core.auth.bearer import (
     resolve_optional_bearer_roles,
 )
 from townlight_core.auth.department_scope import (
+    TRUSTED_AUTH_METHODS,
     AuthorityProvenanceError,
     DepartmentAccessDenied,
     DepartmentAuthority,
@@ -29,7 +30,6 @@ from townlight_core.auth.department_scope import (
     revoke_department_grant,
     scope_model_context_chunks,
     scope_search_results,
-    TRUSTED_AUTH_METHODS,
 )
 from townlight_core.auth.roles import (
     ALL_MODULES,
@@ -52,16 +52,21 @@ from townlight_core.auth.suite_session import (
     validate_suite_session_token,
 )
 from townlight_core.auth.trusted_headers import (
+    TrustedHeaderAuthConfig,
     authorize_trusted_header_roles,
     enforce_trusted_proxy_source,
     load_trusted_header_auth_config,
     parse_header_role_list,
     resolve_optional_trusted_header_roles,
-    TrustedHeaderAuthConfig,
 )
 
 __all__ = [
     "ALL_MODULES",
+    "ROLE_KIND_ADMIN",
+    "ROLE_KIND_AUDITOR",
+    "ROLE_KIND_STAFF",
+    "STAFF_ROLES",
+    "TRUSTED_AUTH_METHODS",
     "AuthenticatedPrincipal",
     "AuthorityProvenanceError",
     "DepartmentAccessDenied",
@@ -71,14 +76,10 @@ __all__ = [
     "DepartmentGrant",
     "DepartmentGrantError",
     "GrantOutcome",
-    "ROLE_KIND_ADMIN",
-    "ROLE_KIND_AUDITOR",
-    "ROLE_KIND_STAFF",
-    "STAFF_ROLES",
+    "StaffRole",
     "SuiteSessionConfigError",
     "SuiteSessionPrincipal",
-    "StaffRole",
-    "TRUSTED_AUTH_METHODS",
+    "TrustedHeaderAuthConfig",
     "active_department_grants",
     "authorize_bearer_roles",
     "authorize_export",
@@ -102,6 +103,5 @@ __all__ = [
     "scope_model_context_chunks",
     "scope_search_results",
     "staff_key_gate",
-    "TrustedHeaderAuthConfig",
     "validate_suite_session_token",
 ]

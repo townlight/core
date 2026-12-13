@@ -97,4 +97,4 @@ async def delete_model(
     await session.commit()
 
 
-__all__ = ["router", "get_session"]
+__all__ = ["get_session", "router"]

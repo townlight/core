@@ -6,8 +6,8 @@ module workflows that parse source files into sentence-aware vector chunks.
 """
 
 from townlight_core.ingest.contracts import (
-    CitedSentence,
     CitationValidationError,
+    CitedSentence,
     DiscoveredRecord,
     FetchedDocument,
     HealthCheckResult,
@@ -32,8 +32,8 @@ from townlight_core.ingest.pipeline import (
 )
 
 __all__ = [
-    "CitedSentence",
     "CitationValidationError",
+    "CitedSentence",
     "DataSource",
     "DiscoveredRecord",
     "Document",

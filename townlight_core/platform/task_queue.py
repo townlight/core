@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import inspect
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
-import hashlib
 from typing import Any
+from uuid import uuid4
 
 from sqlalchemy import DateTime, Integer, String, Text, select, text
 from sqlalchemy.dialects.postgresql import JSONB
@@ -239,7 +239,7 @@ async def run_one_local_task(
         result = handler(task)
         if inspect.isawaitable(result):
             await result
-    except Exception as exc:  # pragma: no cover - exact handler failures are module-owned
+    except Exception as exc:  # pragma: no cover - exact handler failures are module-owned  # noqa: BLE001
         return await fail_local_task(
             session,
             task.task_id,

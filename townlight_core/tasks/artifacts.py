@@ -326,7 +326,7 @@ async def accept_artifact(
         discard_prepared(prepared)
         try:
             await session.rollback()
-        except Exception:  # noqa: BLE001 - cleanup must not mask the original refusal
+        except Exception:  # noqa: BLE001, S110 - cleanup must not mask the original refusal
             pass
         raise
 
@@ -373,7 +373,7 @@ async def accept_artifact(
     except BaseException:
         try:
             await session.rollback()
-        except Exception:  # noqa: BLE001 - cleanup must not mask the original refusal
+        except Exception:  # noqa: BLE001, S110 - cleanup must not mask the original refusal
             pass
         prepared.staging_path.unlink(missing_ok=True)
         if published:
@@ -394,15 +394,15 @@ async def artifacts_for_task(session: AsyncSession, task_id: str) -> list[JobArt
 
 
 __all__ = [
+    "MAX_ARTIFACT_BYTES",
+    "REFUSAL_REASONS",
+    "STAGING_DIRNAME",
+    "SUPPORTED_ARTIFACT_KINDS",
     "ArtifactProposal",
     "ArtifactRefused",
     "ArtifactStore",
     "JobArtifact",
-    "MAX_ARTIFACT_BYTES",
     "PreparedArtifact",
-    "REFUSAL_REASONS",
-    "STAGING_DIRNAME",
-    "SUPPORTED_ARTIFACT_KINDS",
     "SourceBinding",
     "accept_artifact",
     "artifacts_for_task",

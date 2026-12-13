@@ -32,7 +32,6 @@ testcontainers = pytest.importorskip(
     reason="testcontainers[postgres] not installed; install dev extras to run service tests",
 )
 from tests._postgres_fixture import postgres_fixture  # noqa: E402
-
 from townlight_core.llm.context import DEFAULT_CONTEXT_WINDOW  # noqa: E402
 from townlight_core.llm.registry import (  # noqa: E402
     MissingModelError,
@@ -45,11 +44,9 @@ from townlight_core.llm.registry import (  # noqa: E402
 from townlight_core.llm.registry.router import get_session  # noqa: E402
 from townlight_core.migrations.runner import upgrade_to_head  # noqa: E402
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
 
 def _docker_available() -> bool:
     """Return True if a Docker daemon is reachable; False otherwise."""
@@ -60,7 +57,7 @@ def _docker_available() -> bool:
 
         docker.from_env().ping()
         return True
-    except Exception:
+    except Exception:  # noqa: BLE001
         return False
 
 

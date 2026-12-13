@@ -54,19 +54,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from . import Rule, validate_rule_pattern
 
 __all__ = [
-    "RuleHistoryError",
+    "TABLE",
     "JurisdictionConflictError",
-    "StaleRuleVersionError",
+    "RecordOutcome",
+    "RuleHistoryError",
+    "RuleVersion",
     "RuleVersionConflictError",
     "RuleVersionInput",
-    "RuleVersion",
-    "RecordOutcome",
-    "record_rule_version",
-    "rule_version",
+    "StaleRuleVersionError",
     "current_rule_version",
-    "rule_history",
     "current_rules",
-    "TABLE",
+    "record_rule_version",
+    "rule_history",
+    "rule_version",
 ]
 
 TABLE = "townlight_core_rule_versions"

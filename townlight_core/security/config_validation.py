@@ -141,10 +141,10 @@ def validate_password_setting(
 
 
 __all__ = [
-    "ConfigValidationError",
     "DEFAULT_INSECURE_FERNET_KEY_VALUES",
     "DEFAULT_INSECURE_PASSWORD_VALUES",
     "DEFAULT_INSECURE_SECRET_VALUES",
+    "ConfigValidationError",
     "looks_like_placeholder",
     "parse_csv_setting",
     "validate_fernet_key_setting",

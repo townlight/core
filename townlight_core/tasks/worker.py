@@ -10,8 +10,8 @@ from collections.abc import Sequence
 
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from townlight_core.tasks.leased import run_leased_task
 from townlight_core.platform.tasks import TaskRetryPolicy
+from townlight_core.tasks.leased import run_leased_task
 from townlight_core.tasks.registry import get_task_handlers
 
 

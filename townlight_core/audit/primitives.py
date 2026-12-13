@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
-from typing import Any, Iterable, Sequence
+from typing import Any
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-
 
 ZERO_HASH = "0" * 64
 
@@ -102,13 +102,13 @@ class AuditEvent(BaseModel):
 
         return hashlib.sha256(_canonical_json(self.hash_payload()).encode("utf-8")).hexdigest()
 
-    def seal(self) -> "AuditEvent":
+    def seal(self) -> AuditEvent:
         """Return a copy whose ``current_hash`` matches its payload."""
 
         return self.model_copy(update={"current_hash": self.compute_hash()})
 
 
-def _last_hash(events: Sequence[AuditEvent] | "AuditHashChain" | None) -> str | None:
+def _last_hash(events: Sequence[AuditEvent] | AuditHashChain | None) -> str | None:
     if events is None:
         return None
     chain_events = events.events if isinstance(events, AuditHashChain) else events
@@ -118,7 +118,7 @@ def _last_hash(events: Sequence[AuditEvent] | "AuditHashChain" | None) -> str | 
 
 
 def record_event(
-    events: Sequence[AuditEvent] | "AuditHashChain" | None = None,
+    events: Sequence[AuditEvent] | AuditHashChain | None = None,
     *,
     actor: AuditActor,
     action: str,
@@ -291,12 +291,12 @@ def verify_persisted_audit_chain(
 
 
 __all__ = [
+    "ZERO_HASH",
     "AuditActor",
     "AuditEvent",
     "AuditHashChain",
     "AuditSubject",
     "PersistedAuditLogEntry",
-    "ZERO_HASH",
     "canonical_audit_actor_id",
     "canonical_audit_details",
     "canonical_audit_timestamp",

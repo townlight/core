@@ -2,6 +2,7 @@ import logging
 import tempfile
 import zipfile
 from pathlib import Path
+from typing import ClassVar
 
 from docx import Document as DocxDocument
 
@@ -14,7 +15,7 @@ _DOCX_VBA_ENTRIES = {"word/vbaproject.bin", "word/vbadata.xml"}
 
 
 class DocxParser(BaseParser):
-    supported_extensions = [".docx", ".docm"]
+    supported_extensions: ClassVar[list[str]] = [".docx", ".docm"]
 
     @staticmethod
     def _strip_macros(file_path: Path) -> tuple[Path | None, list[str]]:
@@ -28,9 +29,8 @@ class DocxParser(BaseParser):
                 found = [n for n in zin.namelist() if n.lower() in _DOCX_VBA_ENTRIES]
                 if not found:
                     return None, []
-                tmp = tempfile.NamedTemporaryFile(suffix=".docx", delete=False)
-                tmp_path = Path(tmp.name)
-                tmp.close()
+                with tempfile.NamedTemporaryFile(suffix=".docx", delete=False) as tmp:
+                    tmp_path = Path(tmp.name)
                 with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as zout:
                     for item in zin.namelist():
                         if item.lower() not in _DOCX_VBA_ENTRIES:

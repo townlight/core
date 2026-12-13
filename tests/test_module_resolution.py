@@ -1,6 +1,7 @@
 """Dependency admission must not enable a module whose prerequisites cannot run."""
 
 import pytest
+
 from townlight_core.platform import ModuleManifest, build_module_registry
 
 

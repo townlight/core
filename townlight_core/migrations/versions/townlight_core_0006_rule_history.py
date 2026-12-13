@@ -91,4 +91,3 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Preserve cited history; recover through backup/restore rather than deletion."""
-    pass
