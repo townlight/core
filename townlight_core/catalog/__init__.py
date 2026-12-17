@@ -100,7 +100,9 @@ async def import_catalog(session: AsyncSession, value: dict, *, actor_id: str) -
     prior = (
         (
             await session.execute(
-                text("SELECT source_sha256 FROM townlight_core_catalog_imports WHERE version=:version"),
+                text(
+                    "SELECT source_sha256 FROM townlight_core_catalog_imports WHERE version=:version"
+                ),
                 {"version": bundle.catalog_version},
             )
         )
@@ -111,7 +113,7 @@ async def import_catalog(session: AsyncSession, value: dict, *, actor_id: str) -
         (
             await session.execute(
                 text(
-                    "SELECT domain,vendor_name,access_protocol,data_shape,common_record_types,redaction_tier,discovery_hints FROM system_catalog WHERE catalog_version=:version ORDER BY domain,vendor_name,access_protocol"
+                    "SELECT domain,vendor_name,access_protocol,data_shape,common_record_types,redaction_tier,discovery_hints FROM system_catalog WHERE catalog_version=:version"
                 ),
                 {"version": bundle.catalog_version},
             )
@@ -119,7 +121,12 @@ async def import_catalog(session: AsyncSession, value: dict, *, actor_id: str) -
         .mappings()
         .all()
     )
-    actual = [{**dict(row), "discovery_hints": row["discovery_hints"] or {}} for row in existing]
+    # Sort in Python with the same key as normalized_rows: SQL ORDER BY depends
+    # on the database collation, which does not match Python's code-point order.
+    actual = sorted(
+        [{**dict(row), "discovery_hints": row["discovery_hints"] or {}} for row in existing],
+        key=lambda r: (r["domain"], r["vendor_name"], r["access_protocol"]),
+    )
     if prior and (prior["source_sha256"] != digest or fingerprint(actual) != digest):
         raise ValueError("Catalog version differs or is incomplete; use a new reviewed version")
     if prior:
