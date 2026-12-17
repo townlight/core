@@ -22,6 +22,10 @@ class SourceType(str, enum.Enum):
     FILE_SYSTEM = "file_system"
     REST_API = "rest_api"
     ODBC = "odbc"
+    # Added by the Records Microsoft 365 connectors; Records migration 031 adds
+    # these values to the database enum.
+    SHAREPOINT = "sharepoint"
+    M365_MAIL = "m365_mail"
 
 
 class IngestionStatus(str, enum.Enum):
