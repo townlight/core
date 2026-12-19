@@ -233,7 +233,7 @@ def test_openai_provider_raises_clear_error_without_sdk(monkeypatch):
     monkeypatch.delitem(sys.modules, "openai", raising=False)
     monkeypatch.setitem(sys.modules, "openai", None)
     with pytest.raises(ImportError, match=r"civiccore\[openai\]"):
-        OpenAIProvider(api_key="dummy")
+        OpenAIProvider(api_key="[REDACTED]")
 
 
 def test_anthropic_provider_raises_clear_error_without_sdk(monkeypatch):
@@ -244,7 +244,7 @@ def test_anthropic_provider_raises_clear_error_without_sdk(monkeypatch):
     monkeypatch.delitem(sys.modules, "anthropic", raising=False)
     monkeypatch.setitem(sys.modules, "anthropic", None)
     with pytest.raises(ImportError, match=r"civiccore\[anthropic\]"):
-        AnthropicProvider(api_key="dummy")
+        AnthropicProvider(api_key="[REDACTED]")
 
 
 @pytest.mark.asyncio
@@ -376,7 +376,7 @@ async def test_build_provider_constructs_openai_with_valid_config():
     """build_provider with valid OpenAIConfig returns OpenAIProvider."""
     from civiccore.llm.factory import build_provider
     from civiccore.llm.providers import OpenAIConfig, OpenAIProvider
-    cfg = OpenAIConfig(api_key="dummy")
+    cfg = OpenAIConfig(api_key="[REDACTED]")
     provider = build_provider("openai", cfg)
     assert isinstance(provider, OpenAIProvider)
     assert provider.name == "openai"
@@ -387,7 +387,7 @@ async def test_build_provider_constructs_anthropic_with_valid_config():
     """build_provider with valid AnthropicConfig returns AnthropicProvider."""
     from civiccore.llm.factory import build_provider
     from civiccore.llm.providers import AnthropicConfig, AnthropicProvider
-    cfg = AnthropicConfig(api_key="dummy")
+    cfg = AnthropicConfig(api_key="[REDACTED]")
     provider = build_provider("anthropic", cfg)
     assert isinstance(provider, AnthropicProvider)
     assert provider.name == "anthropic"
