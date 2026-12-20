@@ -16,7 +16,7 @@ breaking changes to the public API surface (Appendix A of that spec) ship
 as MAJOR releases; new symbols or backward-compatible behavior ship as
 MINOR; bug fixes ship as PATCH.
 
-## [1.3.0.dev4] - 2026-12-19
+## [1.3.0.dev4] - 2026-12-20
 
 ### Added
 - `sharepoint` and `m365_mail` source types (#121), needed by Records Microsoft 365 connectors.
