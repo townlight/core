@@ -49,7 +49,7 @@ Windows 1.8.1.1 added shared meeting imports for 31 source families, with 34 sup
 The release acceptance summary and corresponding-source archive identify the exact packaged component sources, artifact hashes and installed evidence for Windows 1.13.0.1.
 
 
-**Townlight Beta 1** · Naming candidate documentation edition 2 November 2026
+**Townlight Beta 1** · Windows 1.13.0.1 documentation
 
 ## Contents
 
@@ -100,7 +100,7 @@ For a new city, install the signed Townlight Windows 1.13.0.1 MSI and complete f
 
 1.  Download the signed MSI, matching source companion and checksums from the [public Windows release](https://github.com/townlight/townlight/releases/tag/townlight-windows-v1.13.0.1).
 2.  Verify the MSI hash and Authenticode publisher before installation. See the [Windows acceptance summary](https://github.com/townlight/townlight/releases/download/townlight-windows-v1.13.0.1/ACCEPTANCE-Windows-1.13.0.1.md) for the tested setup.
-3.  Launch Townlight under the intended Windows account and choose storage folders. On the setup screen, choose the full bundled profile labeled **Townlight Inspections candidate**; it includes Records, Meetings, Code, Access, Notice, Zoning, Planning, Permitting, Inspections, Boards & Commissions, Contracts, Procurement, Data, Budget, and Grants.
+3.  Launch Townlight under the intended Windows account and choose storage folders. On the setup screen, choose the full bundled profile labeled **Townlight Inspections candidate**; it includes all 22 modules: Core, Records, Meetings, Code, Access, Notice, Zoning, Planning, Permitting, Inspections, Boards & Commissions, Contracts, Procurement, Data, Budget, Grants, 311, Communications, Parks, Utilities, Library and Elections.
 4.  Enter the city profile, time zone and contacts. Create the first named local administrator, sign in and choose protected backup storage. **Continue without local AI** is valid for the deterministic workflows.
 5.  Select **Run Health Check**, then choose **Finish setup**; in System Health, if **Prepare Records** appears, choose it and follow its prompts, otherwise skip it.
 6.  Create named staff through Settings. Import authorized sources using each product’s source library. All examples in this package are synthetic; they are not municipal authority.
@@ -171,7 +171,7 @@ All products use selected Core contracts. Core does not create unrestricted acce
 
 ### Product boundary
 
-Shared catalog, exemption and module-generator code exists in this private candidate. It is not a centrally hosted federation service. A business product still owns its decisions, identity mapping and permission checks. Historical placeholder ADRs are retained as history, rather than descriptions of the current implementation.
+Shared catalog, exemption and module-generator code exists in this release. It is not a centrally hosted federation service. A business product still owns its decisions, identity mapping and permission checks. Historical placeholder ADRs are retained as history, rather than descriptions of the current implementation.
 
 ## Architecture
 
@@ -408,7 +408,7 @@ These terms describe the Townlight Beta 1 software and this documentation packag
 
 Current Townlight-owned code uses the **Apache License, Version 2.0** (SPDX: Apache-2.0), and this documentation uses **Creative Commons Attribution 4.0** (SPDX: CC-BY-4.0). The full license texts are supplied with this documentation and with the source companion. The license governs rights to run, copy, modify and convey the covered software; these operational terms do not add restrictions to those rights. Historical grants and dependency licenses retain their own terms. CivicCast remains a separate product and is not relicensed by this documentation work.
 
-When conveying covered software, retain applicable notices and provide the corresponding source and build information the license requires. The companion archive identifies the source for this candidate; a link to a different public branch is not a substitute for the matching source. Read the supplied license for the complete conditions. See the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) and [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/).
+When conveying covered software, retain applicable notices and provide the corresponding source and build information the license requires. The companion archive identifies the source for this release; a link to a different public branch is not a substitute for the matching source. Read the supplied license for the complete conditions. See the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) and [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ### Data ownership and access
 
@@ -487,7 +487,7 @@ When an organization ends testing, it controls retention/export and removes acce
 
 ## Source and document control
 
-This edition is authored from the immutable corresponding-source companion, the generated installed-domain schema and the retained workflow receipts. The current software versions and signed artifacts are unchanged. Public historical pages are not synchronized or published by this local documentation task.
+This edition is authored from the immutable corresponding-source companion, the generated installed-domain schema and the retained workflow receipts. The current software versions and signed artifacts are unchanged.
 
 ### Workflow subject index
 
