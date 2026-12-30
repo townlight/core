@@ -1,0 +1,479 @@
+"""Tests for townlight_core.agent_ready covering all four pre-audit gates."""
+
+from __future__ import annotations
+
+import json
+import re
+import socket
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+import uvicorn
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.testclient import TestClient
+
+from townlight_core.agent_ready import (
+    AgentAccessPolicy,
+    AgentAccessStore,
+    BearerAuthFailure,
+    assert_human_only_route,
+    build_public_openapi,
+    env_flag,
+    mount_agent_ready,
+)
+
+
+def _make_app(tmp_path: Path, *, default_policy: AgentAccessPolicy | None = None) -> tuple[FastAPI, AgentAccessStore]:
+    app = FastAPI(title="Demo Townlight Module", version="1.0.0")
+    store = AgentAccessStore(
+        tmp_path / "agent-access.json",
+        valid_scopes=("read", "schedule_read"),
+        default_policy=default_policy,
+    )
+
+    def require_operator(x_operator: str | None = Header(default=None)) -> str:
+        if x_operator != "clerk-1":
+            raise HTTPException(status_code=401, detail="Operator session required.")
+        return x_operator
+
+    @app.get("/health")
+    def health() -> dict[str, Any]:
+        return {"ok": True, "service": "demo"}
+
+    @app.get("/api/v1/public/catalog")
+    def public_catalog() -> dict[str, Any]:
+        return {"items": ["agenda-1"]}
+
+    @app.get("/api/staff/secret")
+    def staff_secret(request: Request, operator: str = Depends(require_operator)) -> dict[str, Any]:
+        assert_human_only_route(request)
+        return {"secret": operator}
+
+    @app.get("/healthcare/patients")
+    def healthcare_patients() -> dict[str, Any]:
+        return {"patients": []}
+
+    @app.post("/api/staff/release")
+    def staff_release(request: Request, operator: str = Depends(require_operator)) -> dict[str, Any]:
+        assert_human_only_route(request)
+        return {"released_by": operator}
+
+    mount_agent_ready(
+        app,
+        product_name="Demo Module",
+        version="1.0.0",
+        summary="Test module mounting townlight_core.agent_ready.",
+        store=store,
+        require_operator=require_operator,
+        public_routes=("/health", "/api/v1/public/catalog"),
+        mcp_tools={
+            "module_health": ("read", "Return health.", lambda: {"ok": True}),
+            "list_schedules": ("schedule_read", "List schedules.", lambda: {"schedules": []}),
+            "boom_tool": ("read", "Always crashes.", lambda: 1 / 0),
+        },
+    )
+    return app, store
+
+
+def test_env_flag_typos_fail_closed(monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
+    monkeypatch.setenv("TEST_FLAG", "flase")
+    assert env_flag("TEST_FLAG", default=True) is False
+    assert "failing closed" in caplog.text.lower()
+    monkeypatch.setenv("TEST_FLAG", "yes")
+    assert env_flag("TEST_FLAG", default=False) is True
+    monkeypatch.setenv("TEST_FLAG", "0")
+    assert env_flag("TEST_FLAG", default=True) is False
+    monkeypatch.delenv("TEST_FLAG")
+    assert env_flag("TEST_FLAG", default=True) is True
+
+
+def test_discovery_openapi_isolation_and_route_truth(tmp_path: Path) -> None:
+    app, _ = _make_app(tmp_path)
+    client = TestClient(app)
+
+    robots = client.get("/robots.txt")
+    assert robots.status_code == 200
+    assert "Content-Signal: search=yes, ai-input=yes, ai-train=no" in robots.text
+    assert robots.text.index("Allow: /api/v1/public/") < robots.text.index("Disallow: /api/v1/agent/")
+
+    llms = client.get("/llms.txt")
+    assert llms.status_code == 200
+    assert "/api/v1/public/openapi.json" in llms.text
+    assert "DELETE /api/v1/agent/tokens/{id}" in llms.text
+
+    pub_spec = client.get("/api/v1/public/openapi.json").json()
+    assert "/health" in pub_spec["paths"]
+    assert "/api/v1/public/catalog" in pub_spec["paths"]
+    assert "/healthcare/patients" not in pub_spec["paths"]
+    assert not any(p.startswith(("/api/staff", "/api/v1/agent")) for p in pub_spec["paths"])
+    assert "securitySchemes" not in pub_spec.get("components", {})
+
+    # Full app schema must remain untouched.
+    full_spec = app.openapi()
+    assert "/api/staff/secret" in full_spec["paths"]
+    assert "/healthcare/patients" in full_spec["paths"]
+
+    # Route-truth check: every path mentioned in runtime /llms.txt and static docs/llms.txt exists.
+    registered = {route.path for route in app.routes if hasattr(route, "path")}
+    repo_root = Path(__file__).resolve().parents[1]
+    for text in (llms.text, (repo_root / "docs" / "llms.txt").read_text(encoding="utf-8")):
+        for match in re.findall(r"`(/[A-Za-z0-9_./{}-]+)`", text):
+            assert match in registered, f"Undocumented or missing route: {match}"
+
+    # Verify build_public_openapi does not mutate input.
+    spec2 = build_public_openapi(app)
+    assert spec2["paths"] == pub_spec["paths"]
+
+
+def test_corrupt_sidecar_quarantines_and_persists_closed_across_restarts(tmp_path: Path) -> None:
+    sidecar = tmp_path / "agent-access.json"
+    sidecar.write_text("{corrupt json", encoding="utf-8")
+
+    # Boot 1: quarantines file and persists closed defaults.
+    app1, _ = _make_app(tmp_path)
+    c1 = TestClient(app1)
+    backups = list(tmp_path.glob("agent-access.json.corrupt.*"))
+    assert len(backups) == 1
+    r1 = c1.get("/robots.txt").text
+    assert "search=no, ai-input=no, ai-train=no" in r1
+    assert "Disallow: /" in r1
+    assert c1.post("/api/v1/agent/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"}).status_code == 403
+
+    # Boot 2: MUST stay closed without operator reset.
+    app2, _ = _make_app(tmp_path)
+    c2 = TestClient(app2)
+    r2 = c2.get("/robots.txt").text
+    assert "search=no, ai-input=no, ai-train=no" in r2
+    assert "Disallow: /" in r2
+
+
+@pytest.mark.parametrize(
+    "bad_payload",
+    [
+        {"schema_version": 1, "policy": {"public_agents_enabled": "false", "ai_training_allowed": "false", "delegated_agents_enabled": "false"}},
+        {"schema_version": 1, "policy": []},
+        {"schema_version": 1, "policy": False},
+        {"schema_version": 1, "policy": {}, "tokens": {}},
+        {"schema_version": 1, "policy": {}, "tokens": False},
+        {"schema_version": 1, "policy": {}, "tokens": [{"id": "t1", "name": "n", "scopes": "read", "secret_sha256": "x", "created_at_unix_ms": 1}]},
+    ],
+)
+def test_corrupt_typed_fields_fail_closed_and_quarantine(tmp_path: Path, bad_payload: dict[str, Any]) -> None:
+    sidecar = tmp_path / "agent-access.json"
+    sidecar.write_text(json.dumps(bad_payload), encoding="utf-8")
+    app, _ = _make_app(tmp_path)
+    c = TestClient(app)
+    backups = list(tmp_path.glob("agent-access.json.corrupt.*"))
+    assert len(backups) == 1
+    assert "search=no, ai-input=no, ai-train=no" in c.get("/robots.txt").text
+    assert "Disallow: /" in c.get("/robots.txt").text
+    assert c.post("/api/v1/agent/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"}).status_code == 403
+
+
+def test_tokens_scopes_non_lockout_throttle_ping_and_human_only_gate(tmp_path: Path) -> None:
+    app, store = _make_app(tmp_path)
+    client = TestClient(app)
+    op = {"X-Operator": "clerk-1"}
+
+    # GET /mcp -> 405 Allow: POST
+    wrong = client.get("/api/v1/agent/mcp")
+    assert wrong.status_code == 405
+    assert wrong.headers.get("allow") == "POST"
+
+    # Default off -> 403
+    assert client.post("/api/v1/agent/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"}).status_code == 403
+
+    # Enable delegated agents with limit 300/min (enough for scope/tool checks + ping flood test).
+    pol = client.put(
+        "/api/v1/agent/policy",
+        headers=op,
+        json={"delegated_agents_enabled": True, "rate_limit_per_minute": 300},
+    )
+    assert pol.status_code == 200
+
+    # Mint read-only token.
+    created = client.post(
+        "/api/v1/agent/tokens",
+        headers=op,
+        json={"name": "reader", "scopes": ["read"]},
+    )
+    assert created.status_code == 201
+    tok_id = created.json()["token"]["id"]
+    bearer = created.json()["bearer_token"]
+    agent_h = {"Authorization": f"Bearer {bearer}"}
+
+    # Agent Bearer token rejected on human-only routes even if caller also sends operator header
+    # or uses extra whitespace after Bearer.
+    double_space_h = {"Authorization": f"Bearer  {bearer}"}
+    assert client.post("/api/staff/release", headers={**op, **agent_h}).status_code == 403
+    assert client.put("/api/v1/agent/policy", headers={**op, **agent_h}, json={"ai_training_allowed": True}).status_code == 403
+    assert client.put("/api/v1/agent/policy", headers={**op, **double_space_h}, json={"ai_training_allowed": True}).status_code == 403
+    assert client.get("/api/v1/agent/policy", headers=double_space_h).status_code == 403
+    assert client.get("/api/v1/agent/tokens", headers=agent_h).status_code == 403
+    assert client.get("/api/v1/agent/audit", headers=agent_h).status_code == 403
+
+    # Missing auth does not burn invalid-auth throttle.
+    for _ in range(35):
+        assert client.post("/api/v1/agent/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"}).status_code == 401
+
+    # Invalid bearer flood hits 429 + Retry-After.
+    got_429 = False
+    for _ in range(35):
+        resp = client.post(
+            "/api/v1/agent/mcp",
+            headers={"Authorization": "Bearer tl_agent_deadbeef.bad"},
+            json={"jsonrpc": "2.0", "id": 1, "method": "ping"},
+        )
+        if resp.status_code == 429:
+            got_429 = True
+            assert "retry-after" in resp.headers
+            break
+    assert got_429
+
+    # Valid token MUST still succeed.
+    assert client.post("/api/v1/agent/mcp", headers=agent_h, json={"jsonrpc": "2.0", "id": 1, "method": "ping"}).status_code == 200
+
+    # Tool call allowed for read scope, denied for schedule_read scope.
+    ok_call = client.post(
+        "/api/v1/agent/mcp",
+        headers=agent_h,
+        json={"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "module_health"}},
+    )
+    assert ok_call.json()["result"]["isError"] is False
+    deny_call = client.post(
+        "/api/v1/agent/mcp",
+        headers=agent_h,
+        json={"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "list_schedules"}},
+    )
+    assert deny_call.json()["result"]["isError"] is True
+
+    # Tool crash, invalid JSON, and unknown method are audited without crashing server.
+    crash_call = client.post(
+        "/api/v1/agent/mcp",
+        headers=agent_h,
+        json={"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "boom_tool"}},
+    )
+    assert crash_call.status_code == 200
+    assert crash_call.json()["result"]["isError"] is True
+    bad_json = client.post(
+        "/api/v1/agent/mcp",
+        headers={**agent_h, "Content-Type": "application/json"},
+        content=b"{not-json",
+    )
+    assert bad_json.status_code == 400
+    unknown_method = client.post(
+        "/api/v1/agent/mcp",
+        headers=agent_h,
+        json={"jsonrpc": "2.0", "id": 11, "method": "bogus/method"},
+    )
+    assert unknown_method.status_code == 200
+    assert unknown_method.json()["error"]["code"] == -32601
+
+    # Ping flood never evicts tool-read records.
+    for i in range(260):
+        assert client.post("/api/v1/agent/mcp", headers=agent_h, json={"jsonrpc": "2.0", "id": i, "method": "ping"}).status_code == 200
+    audit = client.get("/api/v1/agent/audit", headers=op).json()
+    targets = [e["target"] for e in audit["entries"]]
+    assert "mcp:tool:module_health" in targets
+    assert "mcp:tool:boom_tool" in targets
+    assert any(t == "mcp:invalid_json" or "invalid" in t for t in targets)
+    assert any("bogus/method" in t or t == "mcp:unknown_method" for t in targets)
+    assert audit["ping_count"] == 261
+    assert audit["rejected_summary"]["total"] >= 36
+
+    # Revoke token -> immediate 401 and persists across restart.
+    assert client.delete(f"/api/v1/agent/tokens/{tok_id}", headers=op).status_code == 200
+    assert client.post("/api/v1/agent/mcp", headers=agent_h, json={"jsonrpc": "2.0", "id": 4, "method": "ping"}).status_code == 401
+    reloaded = AgentAccessStore(tmp_path / "agent-access.json")
+    revoked_res = reloaded.authenticate_bearer(f"Bearer {bearer}")
+    assert isinstance(revoked_res, BearerAuthFailure)
+    assert revoked_res.code == "agent_token_revoked"
+    assert store.list_tokens()[0].revoked_at_unix_ms is not None
+
+
+def test_two_store_instances_sync_revocation_and_policy(tmp_path: Path) -> None:
+    sidecar = tmp_path / "agent-access.json"
+    store_a = AgentAccessStore(sidecar, valid_scopes=("read",))
+    store_a.update_policy(delegated_agents_enabled=True)
+    summary, bearer = store_a.create_token(name="shared-worker", scopes=["read"])
+
+    # Second store instance (simulates a second server process sharing the sidecar).
+    store_b = AgentAccessStore(sidecar, valid_scopes=("read",))
+    ok = store_b.authenticate_bearer(f"Bearer {bearer}")
+    assert not isinstance(ok, BearerAuthFailure)
+
+    # Revoke via store_a and disable public agents; store_b MUST observe both immediately.
+    store_a.revoke_token(summary.id)
+    store_a.update_policy(public_agents_enabled=False)
+
+    after_revoke = store_b.authenticate_bearer(f"Bearer {bearer}")
+    assert isinstance(after_revoke, BearerAuthFailure)
+    assert after_revoke.code == "agent_token_revoked"
+    assert store_b.policy().public_agents_enabled is False
+
+
+def test_two_real_processes_never_wipe_or_resurrect_tokens(tmp_path: Path) -> None:
+    import subprocess
+    import sys
+
+    sidecar = tmp_path / "agent-access.json"
+    store = AgentAccessStore(sidecar, valid_scopes=("read",))
+    store.update_policy(delegated_agents_enabled=True)
+    seed_summary, seed_bearer = store.create_token(name="seed", scopes=["read"])
+    repo_root = str(Path(__file__).resolve().parents[1])
+
+    worker = f"""
+import sys
+sys.path.insert(0, {repo_root!r})
+from pathlib import Path
+from townlight_core.agent_ready import AgentAccessStore, BearerAuthFailure
+s = AgentAccessStore(Path({str(sidecar)!r}), valid_scopes=("read",))
+mode = sys.argv[1]
+for i in range(25):
+    if mode == "writer":
+        tok, br = s.create_token(name=f"w-{{i}}", scopes=["read"])
+        s.revoke_token(tok.id)
+        res = s.authenticate_bearer(f"Bearer {{br}}")
+        assert isinstance(res, BearerAuthFailure) and res.code == "agent_token_revoked", res
+    else:
+        s.list_tokens()
+        s.audit_snapshot()
+        s.authenticate_bearer("Bearer {seed_bearer}")
+"""
+    p1 = subprocess.Popen([sys.executable, "-c", worker, "writer"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    p2 = subprocess.Popen([sys.executable, "-c", worker, "reader"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    out1, err1 = p1.communicate(timeout=30)
+    out2, err2 = p2.communicate(timeout=30)
+    assert p1.returncode == 0, f"writer failed: {out1} {err1}"
+    assert p2.returncode == 0, f"reader failed: {out2} {err2}"
+    assert list(tmp_path.glob("agent-access.json.corrupt.*")) == [], "Busy file was falsely quarantined!"
+    reloaded = AgentAccessStore(sidecar, valid_scopes=("read",))
+    ids = {t.id for t in reloaded.list_tokens()}
+    assert seed_summary.id in ids, "Seed token was wiped under concurrent access!"
+    assert len(ids) == 26, f"Expected 26 tokens, got {len(ids)}"
+
+
+def test_transient_read_error_does_not_wipe_sidecar(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    sidecar = tmp_path / "agent-access.json"
+    store = AgentAccessStore(sidecar, valid_scopes=("read",))
+    store.update_policy(delegated_agents_enabled=True)
+    summary, _ = store.create_token(name="keep-me", scopes=["read"])
+
+    def _boom(_self: Path) -> bytes:
+        raise PermissionError("busy file")
+
+    monkeypatch.setattr(Path, "read_bytes", _boom)
+    # Read sync ignores transient PermissionError instead of quarantining/wiping.
+    assert any(t.id == summary.id for t in store.list_tokens())
+    assert list(tmp_path.glob("agent-access.json.corrupt.*")) == []
+
+
+def test_record_audit_transient_read_error_does_not_wipe_or_resurrect(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sidecar = tmp_path / "agent-access.json"
+    store_a = AgentAccessStore(sidecar, valid_scopes=("read",))
+    store_a.update_policy(delegated_agents_enabled=True)
+    tok_a, _ = store_a.create_token(name="orig", scopes=["read"])
+
+    # Second process creates and revokes a new token while store_a holds stale state.
+    store_b = AgentAccessStore(sidecar, valid_scopes=("read",))
+    tok_b, bearer_b = store_b.create_token(name="newer", scopes=["read"])
+    store_b.revoke_token(tok_a.id)
+
+    orig_read_bytes = Path.read_bytes
+
+    def _boom(self: Path) -> bytes:
+        if self == sidecar:
+            raise PermissionError("busy file")
+        return orig_read_bytes(self)
+
+    monkeypatch.setattr(Path, "read_bytes", _boom)
+    store_a.record_audit(
+        token_id=tok_a.id,
+        token_name="orig",
+        method="POST",
+        target="mcp:tool:test",
+        outcome="ok",
+        status_code=200,
+    )
+    assert store_a.audit_snapshot()["audit_persist_failures"] == 1
+
+    # Restore disk reads: tok_a MUST stay revoked and tok_b MUST NOT be wiped.
+    monkeypatch.setattr(Path, "read_bytes", orig_read_bytes)
+    reloaded = AgentAccessStore(sidecar, valid_scopes=("read",))
+    ids = {t.id for t in reloaded.list_tokens()}
+    assert tok_a.id in ids and tok_b.id in ids
+    by_id = {t.id: t for t in reloaded.list_tokens()}
+    assert by_id[tok_a.id].revoked_at_unix_ms is not None
+    assert not isinstance(reloaded.authenticate_bearer(f"Bearer {bearer_b}"), BearerAuthFailure)
+    assert list(tmp_path.glob("agent-access.json.corrupt.*")) == []
+
+
+def test_non_json_tool_result_audited_as_tool_error(tmp_path: Path) -> None:
+    from townlight_core.agent_ready import mount_agent_ready
+
+    store2 = AgentAccessStore(tmp_path / "nonjson.json", valid_scopes=("read",))
+    app2 = FastAPI()
+
+    def req_op(x_operator: str | None = Header(default=None)) -> str:
+        if x_operator != "clerk-1":
+            raise HTTPException(status_code=401)
+        return x_operator
+
+    mount_agent_ready(
+        app2,
+        product_name="Demo",
+        version="1.0.0",
+        summary="Test",
+        store=store2,
+        require_operator=req_op,
+        public_routes=(),
+        mcp_tools={"bad_json_tool": ("read", "Returns unserializable object.", lambda: object())},
+    )
+    c = TestClient(app2)
+    op = {"X-Operator": "clerk-1"}
+    c.put("/api/v1/agent/policy", headers=op, json={"delegated_agents_enabled": True})
+    bearer = c.post("/api/v1/agent/tokens", headers=op, json={"name": "t", "scopes": ["read"]}).json()["bearer_token"]
+    r = c.post(
+        "/api/v1/agent/mcp",
+        headers={"Authorization": f"Bearer {bearer}"},
+        json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "bad_json_tool"}},
+    )
+    assert r.status_code == 200
+    assert r.json()["result"]["isError"] is True
+    audit = c.get("/api/v1/agent/audit", headers=op).json()
+    entry = next(e for e in audit["entries"] if e["target"] == "mcp:tool:bad_json_tool")
+    assert entry["outcome"] == "tool_error"
+
+
+def test_windows_socket_reuse_50_loops(tmp_path: Path) -> None:
+    app, _ = _make_app(tmp_path)
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error")
+    server = uvicorn.Server(config)
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        deadline = time.time() + 10
+        import httpx
+
+        while time.time() < deadline:
+            try:
+                if httpx.get(f"http://127.0.0.1:{port}/health", timeout=1.0).status_code == 200:
+                    break
+            except (httpx.HTTPError, OSError):
+                time.sleep(0.05)
+        for _ in range(50):
+            r = httpx.get(f"http://127.0.0.1:{port}/robots.txt", timeout=5.0)
+            assert r.status_code == 200
+            assert "Content-Signal:" in r.text
+    finally:
+        server.should_exit = True
+        thread.join(timeout=5)

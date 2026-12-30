@@ -1,0 +1,21 @@
+# Townlight Core
+
+> Shared municipal platform package providing accounts, audit trail, ingestion, local runtime contracts, and the reusable `townlight_core.agent_ready` Level 0-3 module for Townlight applications.
+
+Published release: `v1.3.0.dev4` (`agent_readiness_level: 1`). Unreleased `main` adds `townlight_core.agent_ready` (`unreleased_main_level: 3`).
+
+## Public & Discovery Endpoints (Provided via `mount_agent_ready`)
+- `/robots.txt` — emits `Content-Signal` (`search=yes, ai-input=yes, ai-train=no` by default) with `Allow` ahead of `Disallow`.
+- `/llms.txt` — machine-readable summary of public and operator routes.
+- `/api/v1/public/openapi.json` — filtered OpenAPI schema containing public/health routes only (zero staff/admin/agent routes).
+- `/health` — deterministic health check provided by each host module.
+
+## Delegated Agent Access (Shared Library — Host Module Supplies UI)
+- `townlight_core.agent_ready` is a reusable single-process backend library; no standalone UI or CLI ships in `townlight/core`. Host Townlight modules mount `mount_agent_ready(...)`, provide `/health`, and supply operator web UI controls.
+- `POST /api/v1/agent/mcp` — scoped Bearer token (`tl_agent_<id>.<secret>`) JSON-RPC MCP endpoint.
+- Operator controls (human session only; Bearer tokens refused with `403`): `/api/v1/agent/policy`, `/api/v1/agent/tokens`, `DELETE /api/v1/agent/tokens/{id}`, `/api/v1/agent/audit`.
+
+## Install
+- Python wheel (`v1.3.0.dev4`): `pip install townlight_core-1.3.0.dev4-py3-none-any.whl`
+- Manifest: [install-manifest.json](../install-manifest.json)
+- Standard: [ForkCommons Agent-Ready Standard v1.0](https://github.com/forkcommons/.github/blob/main/docs/AGENT-READY-STANDARD.md)
