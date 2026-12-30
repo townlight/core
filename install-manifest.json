@@ -1,0 +1,50 @@
+{
+  "schema_version": "1.0",
+  "product": "Townlight Core",
+  "summary": "Shared municipal platform package for the Townlight suite (post-v1.3.0.dev4 main adds the reusable townlight_core.agent_ready Level 0-3 library for FastAPI modules).",
+  "version": "1.3.0.dev4",
+  "license": "Apache-2.0",
+  "homepage": "https://townlight.github.io/manuals/core.html",
+  "repository": "https://github.com/townlight/core",
+  "agent_readiness_level": 1,
+  "unreleased_main_level": 3,
+  "platforms": [
+    {
+      "os": "cross-platform",
+      "arch": "any",
+      "install_kind": "source",
+      "download_url": "https://github.com/townlight/core/releases/download/v1.3.0.dev4/townlight_core-1.3.0.dev4-py3-none-any.whl",
+      "checksums_url": "https://github.com/townlight/core/releases/download/v1.3.0.dev4/SHA256SUMS.txt",
+      "signature_note": "Verify SHA256SUMS.txt and release-attestation.json.bundle on GitHub Releases.",
+      "silent_install": "python -m pip install --no-input townlight_core-1.3.0.dev4-py3-none-any.whl",
+      "headless_bootstrap": "python -m pip install --no-input townlight_core-1.3.0.dev4-py3-none-any.whl"
+    }
+  ],
+  "health_endpoints": [
+    "/health"
+  ],
+  "doctor_command": null,
+  "public_endpoints": {
+    "robots_txt": "/robots.txt",
+    "llms_txt": "/llms.txt",
+    "openapi_public": "/api/v1/public/openapi.json",
+    "api_base": "/api/v1/public",
+    "mcp_public": null,
+    "mcp_agent": "/api/v1/agent/mcp"
+  },
+  "operator_controls": {
+    "public_agents_default": true,
+    "ai_training_default": false,
+    "delegated_agents_default": false,
+    "token_auth": "scoped-bearer",
+    "policy_endpoints": [
+      "/api/v1/agent/policy",
+      "/api/v1/agent/tokens"
+    ],
+    "audit_endpoint": "/api/v1/agent/audit"
+  },
+  "human_only_gates": [
+    "Municipal records release and publication windows",
+    "Agent access policy updates and Bearer token minting/revocation (/api/v1/agent/policy, /api/v1/agent/tokens)"
+  ]
+}

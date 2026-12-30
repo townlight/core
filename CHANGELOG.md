@@ -16,6 +16,12 @@ breaking changes to the public API surface (Appendix A of that spec) ship
 as MAJOR releases; new symbols or backward-compatible behavior ship as
 MINOR; bug fixes ship as PATCH.
 
+## [Unreleased]
+
+### Added
+- Added reusable `townlight_core.agent_ready` package (pure stdlib + FastAPI/Pydantic, zero database/Docker dependency) implementing the ForkCommons Agent-Ready Standard v1.0 for Townlight modules: fail-closed `env_flag()` policy loader, `/robots.txt` with `Content-Signal` and `Allow`-before-`Disallow`, `/llms.txt`, strict public-only OpenAPI filter (`build_public_openapi`), mutex-serialized atomic `AgentAccessStore` with corrupt-sidecar quarantine + persisted closed defaults across restarts, scoped `tl_agent_<id>.<secret>` Bearer tokens, non-lockout invalid-auth throttle, separate in-memory `ping` and rejected-call counters, `mount_agent_ready()` FastAPI helper, and `assert_human_only_route()`.
+- Added `install-manifest.json` (`agent_readiness_level: 1` for published `v1.3.0.dev4`, `unreleased_main_level: 3` for `main`), `docs/llms.txt`, `tests/test_agent_ready.py`, and SHA-pinned `agent-manifest` CI job in `.github/workflows/ci.yml`.
+
 ## [1.3.0.dev4] - 2026-12-20
 
 ### Added

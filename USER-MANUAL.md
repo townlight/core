@@ -2,6 +2,34 @@
 
 Townlight for Windows 1.13.0.3 is the current signed public beta. See the [release notes](https://github.com/townlight/townlight/releases/tag/townlight-windows-v1.13.0.3) and [acceptance record](https://github.com/townlight/townlight/releases/download/townlight-windows-v1.13.0.3/ACCEPTANCE-Windows-1.13.0.3.md).
 
+## Shared Agent-Ready Support (Unreleased `main`, post-`v1.3.0.dev4`)
+
+### Non-Technical Overview
+Townlight Core now includes a shared **Agent-Ready** toolkit that lets every Townlight app welcome helpful AI assistants for public records and discovery while keeping staff workflows protected. Public discovery defaults ON, bulk AI model training defaults OFF (`ai-train=no`), and delegated assistant tokens default OFF until a human administrator explicitly turns them on and creates a limited, revocable key. If a module's agent-settings file is ever damaged, it sets the bad file aside for inspection and locks both public and delegated agent settings closed until an administrator resets them.
+
+### Technical Reference
+Host FastAPI modules import `townlight_core.agent_ready` (stdlib + FastAPI/Pydantic only, no database or Docker required) and call `mount_agent_ready(app, product_name=..., version=..., summary=..., store=AgentAccessStore(...), require_operator=..., mcp_tools=...)`.
+
+- **Environment policy defaults (`load_policy_from_env(prefix)`):** `<PREFIX>_PUBLIC_AGENTS_ENABLED` (default `true`), `<PREFIX>_AI_TRAINING_ALLOWED` (default `false`), `<PREFIX>_DELEGATED_AGENTS_ENABLED` (default `false`), `<PREFIX>_AGENT_RATE_LIMIT_PER_MINUTE` (default `60`, clamped `1..=600`). Unrecognized boolean strings log a warning and fail closed to `false`.
+- **Public discovery:** `GET /robots.txt` (`Content-Signal` + `Allow` ahead of `Disallow`), `GET /llms.txt`, `GET /api/v1/public/openapi.json` (filtered public/health routes only; strips `securitySchemes` and unreferenced `$ref` definitions without mutating `app.openapi()`).
+- **Operator controls (human session only; Bearer tokens blocked with `403`):** `GET/PUT /api/v1/agent/policy`, `GET/POST /api/v1/agent/tokens`, `DELETE /api/v1/agent/tokens/{id}`, `GET /api/v1/agent/audit`.
+- **Delegated MCP:** `POST /api/v1/agent/mcp` (default `403 delegated_agents_disabled`; `405` + `Allow: POST` on other methods; `202` on `notifications/initialized`). Accepts only `Authorization: Bearer tl_agent_<id>.<secret>`, verifies valid tokens before applying the invalid-auth throttle so bad callers cannot lock out valid agents, tracks `ping` and rejected probes in bounded memory, and persists state and tool-read audit logs atomically under the store mutex.
+- **Human-only gate:** Call `assert_human_only_route(request)` on publication windows, policy changes, and token administration routes.
+
+### Architecture
+
+```mermaid
+flowchart LR
+  Public["Public Agent / Crawler"] --> Robots["/robots.txt & /llms.txt"]
+  Public --> OpenAPI["/api/v1/public/openapi.json"]
+  Agent["Delegated Agent (tl_agent_...)"] --> MCP["POST /api/v1/agent/mcp"]
+  MCP --> Store["AgentAccessStore (Atomic JSON + Quarantine)"]
+  Human["Human Operator Session"] --> Controls["/api/v1/agent/policy, /tokens, /audit"]
+  Controls --> Store
+  Human --> Gate["Human-Only Municipal Routes"]
+  Agent -. "403 Forbidden" .-> Gate
+```
+
 Townlight for Windows 1.13.0.3 is a feature update. It adds the Request pile and draft answers to Townlight Records on Windows: a clerk can bring in public records requests from email files, lists, or a read-only mailbox, count due dates under the Colorado and Massachusetts records laws, and draft, approve, and send answers one request at a time. It adds released-before copies, a requester's private page for requests sent from the town website, and optional local-AI help to find repeat requests (off until an administrator turns it on). Townlight Safety 0.1.1 is included as an unpublished `inspections-preview` candidate: it stores approved public information, training records, and aggregate statistics, excludes criminal-justice information, and is not police records. The city website gets fixes for Parks, 311, email preferences, meeting captions, and public records requests. Security fixes stop the Resident/Public walk-up screen from showing other people's records requests and clear staff data when switching to Resident/Public. Townlight Core is 1.3.0.dev4, Townlight Records 1.8.3, Townlight Meetings 1.0.9, and Townlight Code 1.0.11. No module version changed from 1.13.0.2.
 
 For an existing city, make and verify a backup, close Townlight, run the signed Windows 1.13.0.3 MSI, then reopen Townlight under the same Windows account and existing profile. Townlight for Windows 1.13.0.3 was tested on the exact signed installer: a fresh installation and an upgrade from 1.13.0.2 passed in strict mode, and uninstall kept every city data file unchanged. These tests use synthetic data and a test portal, not real city data. See the [acceptance record](https://github.com/townlight/townlight/releases/download/townlight-windows-v1.13.0.3/ACCEPTANCE-Windows-1.13.0.3.md).

@@ -1,5 +1,9 @@
 Townlight Core, in the Townlight for Windows public beta, provides the shared accounts, audit trail, retained originals and local runtime used by Townlight products. [A Fork Commons project](https://forkcommons.org/core.html#components).
 
+## Agent-Ready Standard (Unreleased `main`, post-`v1.3.0.dev4`)
+
+Post-`v1.3.0.dev4` source adds the reusable `townlight_core.agent_ready` library implementing the [ForkCommons Agent-Ready Standard v1.0](https://github.com/forkcommons/.github/blob/main/docs/AGENT-READY-STANDARD.md) (`agent_readiness_level: 1` on the published `v1.3.0.dev4` wheel, `unreleased_main_level: 3` on `main`). See [install-manifest.json](install-manifest.json), [docs/llms.txt](docs/llms.txt), and the Agent-Ready section in [USER-MANUAL.md](USER-MANUAL.md). Host modules mount `mount_agent_ready(...)` once to expose `/robots.txt` (`Content-Signal` defaulting to `search=yes, ai-input=yes, ai-train=no`), `/llms.txt`, filtered public-only `/api/v1/public/openapi.json`, scoped revocable `tl_agent_...` Bearer tokens, `POST /api/v1/agent/mcp` (off by default), and `assert_human_only_route()` gates.
+
 ## Windows 1.13.0.3 current release
 
 Townlight for Windows 1.13.0.3 is the current signed public beta. See the [release notes](https://github.com/townlight/townlight/releases/tag/townlight-windows-v1.13.0.3) and [acceptance record](https://github.com/townlight/townlight/releases/download/townlight-windows-v1.13.0.3/ACCEPTANCE-Windows-1.13.0.3.md).
