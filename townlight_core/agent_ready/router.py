@@ -9,7 +9,7 @@ from typing import Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, PlainTextResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, StrictInt
 
 from townlight_core.agent_ready.openapi import build_public_openapi
 from townlight_core.agent_ready.policy import render_llms_txt, render_robots_txt
@@ -43,14 +43,14 @@ class _PolicyPatchBody(BaseModel):
     public_agents_enabled: bool | None = None
     ai_training_allowed: bool | None = None
     delegated_agents_enabled: bool | None = None
-    rate_limit_per_minute: int | None = None
+    rate_limit_per_minute: StrictInt | None = None
 
 
 class _CreateTokenBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str
     scopes: list[str] = []
-    ttl_seconds: int | None = None
+    ttl_seconds: StrictInt | None = None
 
 
 def _mcp_error(rpc_id: Any, code: int, message: str) -> dict[str, Any]:
@@ -238,7 +238,7 @@ def mount_agent_ready(
 
         try:
             payload = await request.json()
-        except Exception:
+        except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
             store.record_audit(
                 token_id=auth_result.token_id,
                 token_name=auth_result.token_name,
@@ -352,7 +352,7 @@ def mount_agent_ready(
             try:
                 data = handler()
                 encoded_data = json.dumps(data)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 — arbitrary tool callbacks may raise any error
                 store.record_audit(
                     token_id=auth_result.token_id,
                     token_name=auth_result.token_name,

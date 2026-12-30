@@ -108,7 +108,7 @@ def test_discovery_openapi_isolation_and_route_truth(tmp_path: Path) -> None:
     assert "/health" in pub_spec["paths"]
     assert "/api/v1/public/catalog" in pub_spec["paths"]
     assert "/healthcare/patients" not in pub_spec["paths"]
-    assert not any(p.startswith("/api/staff") or p.startswith("/api/v1/agent") for p in pub_spec["paths"])
+    assert not any(p.startswith(("/api/staff", "/api/v1/agent")) for p in pub_spec["paths"])
     assert "securitySchemes" not in pub_spec.get("components", {})
 
     # Full app schema must remain untouched.
@@ -371,8 +371,49 @@ def test_transient_read_error_does_not_wipe_sidecar(tmp_path: Path, monkeypatch:
     assert list(tmp_path.glob("agent-access.json.corrupt.*")) == []
 
 
+def test_record_audit_transient_read_error_does_not_wipe_or_resurrect(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sidecar = tmp_path / "agent-access.json"
+    store_a = AgentAccessStore(sidecar, valid_scopes=("read",))
+    store_a.update_policy(delegated_agents_enabled=True)
+    tok_a, _ = store_a.create_token(name="orig", scopes=["read"])
+
+    # Second process creates and revokes a new token while store_a holds stale state.
+    store_b = AgentAccessStore(sidecar, valid_scopes=("read",))
+    tok_b, bearer_b = store_b.create_token(name="newer", scopes=["read"])
+    store_b.revoke_token(tok_a.id)
+
+    orig_read_bytes = Path.read_bytes
+
+    def _boom(self: Path) -> bytes:
+        if self == sidecar:
+            raise PermissionError("busy file")
+        return orig_read_bytes(self)
+
+    monkeypatch.setattr(Path, "read_bytes", _boom)
+    store_a.record_audit(
+        token_id=tok_a.id,
+        token_name="orig",
+        method="POST",
+        target="mcp:tool:test",
+        outcome="ok",
+        status_code=200,
+    )
+    assert store_a.audit_snapshot()["audit_persist_failures"] == 1
+
+    # Restore disk reads: tok_a MUST stay revoked and tok_b MUST NOT be wiped.
+    monkeypatch.setattr(Path, "read_bytes", orig_read_bytes)
+    reloaded = AgentAccessStore(sidecar, valid_scopes=("read",))
+    ids = {t.id for t in reloaded.list_tokens()}
+    assert tok_a.id in ids and tok_b.id in ids
+    by_id = {t.id: t for t in reloaded.list_tokens()}
+    assert by_id[tok_a.id].revoked_at_unix_ms is not None
+    assert not isinstance(reloaded.authenticate_bearer(f"Bearer {bearer_b}"), BearerAuthFailure)
+    assert list(tmp_path.glob("agent-access.json.corrupt.*")) == []
+
+
 def test_non_json_tool_result_audited_as_tool_error(tmp_path: Path) -> None:
-    app, _ = _make_app(tmp_path)
     from townlight_core.agent_ready import mount_agent_ready
 
     store2 = AgentAccessStore(tmp_path / "nonjson.json", valid_scopes=("read",))
@@ -427,7 +468,7 @@ def test_windows_socket_reuse_50_loops(tmp_path: Path) -> None:
             try:
                 if httpx.get(f"http://127.0.0.1:{port}/health", timeout=1.0).status_code == 200:
                     break
-            except Exception:
+            except (httpx.HTTPError, OSError):
                 time.sleep(0.05)
         for _ in range(50):
             r = httpx.get(f"http://127.0.0.1:{port}/robots.txt", timeout=5.0)

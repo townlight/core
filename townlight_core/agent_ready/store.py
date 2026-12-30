@@ -172,8 +172,7 @@ def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
 def _interprocess_lock(lock_path: Path, timeout_s: float = 5.0) -> Iterator[None]:
     """Serialize sidecar reads and writes across processes without wiping busy files."""
     lock_path.parent.mkdir(parents=True, exist_ok=True)
-    handle = open(lock_path, "a+b")
-    try:
+    with open(lock_path, "a+b") as handle:
         deadline = time.monotonic() + timeout_s
         if os.name == "nt":
             import msvcrt
@@ -216,8 +215,6 @@ def _interprocess_lock(lock_path: Path, timeout_s: float = 5.0) -> Iterator[None
                     fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
                 except OSError:
                     pass
-    finally:
-        handle.close()
 
 
 def _state_to_dict(state: _PersistedState) -> dict[str, Any]:
@@ -233,19 +230,19 @@ def _require_bool(mapping: dict[str, Any], key: str, default: bool) -> bool:
         return default
     value = mapping[key]
     if not isinstance(value, bool):
-        raise ValueError(f"Agent policy field '{key}' must be a boolean.")
+        raise TypeError(f"Agent policy field '{key}' must be a boolean.")
     return value
 
 
 def _state_from_dict(raw: Any) -> _PersistedState:
     if not isinstance(raw, dict):
-        raise ValueError("Agent access state root must be a JSON object.")
+        raise TypeError("Agent access state root must be a JSON object.")
     if "policy" in raw and not isinstance(raw["policy"], dict):
         raise ValueError("Agent access policy must be a JSON object.")
     pol_raw = raw.get("policy", {})
     rate_raw = pol_raw.get("rate_limit_per_minute", DEFAULT_RATE_LIMIT_PER_MINUTE)
     if isinstance(rate_raw, bool) or not isinstance(rate_raw, int):
-        raise ValueError("Agent policy field 'rate_limit_per_minute' must be an integer.")
+        raise TypeError("Agent policy field 'rate_limit_per_minute' must be an integer.")
     policy = AgentAccessPolicy(
         public_agents_enabled=_require_bool(pol_raw, "public_agents_enabled", True),
         ai_training_allowed=_require_bool(pol_raw, "ai_training_allowed", False),
@@ -259,7 +256,7 @@ def _state_from_dict(raw: Any) -> _PersistedState:
     tokens: list[_StoredToken] = []
     for item in tokens_raw:
         if not isinstance(item, dict):
-            raise ValueError("Agent token entry must be a JSON object.")
+            raise TypeError("Agent token entry must be a JSON object.")
         scopes_raw = item.get("scopes", [])
         if not isinstance(scopes_raw, list) or not all(isinstance(s, str) for s in scopes_raw):
             raise ValueError("Agent token scopes must be a JSON list of strings.")
@@ -286,7 +283,7 @@ def _state_from_dict(raw: Any) -> _PersistedState:
     audit: list[AgentAuditEntry] = []
     for item in audit_raw[-MAX_AUDIT_ENTRIES:]:
         if not isinstance(item, dict):
-            raise ValueError("Agent audit entry must be a JSON object.")
+            raise TypeError("Agent audit entry must be a JSON object.")
         audit.append(
             AgentAuditEntry(
                 timestamp_unix_ms=int(item["timestamp_unix_ms"]),
@@ -358,7 +355,9 @@ class AgentAccessStore:
         assert last_err is not None
         raise last_err
 
-    def _quarantine_and_close_locked(self, exc: Exception) -> _PersistedState:
+    def _quarantine_and_close_locked(
+        self, exc: Exception, *, corrupt_digest: str | None = None
+    ) -> _PersistedState:
         import secrets
 
         stamp = f"{_now_ms()}.{secrets.token_hex(3)}"
@@ -391,16 +390,18 @@ class AgentAccessStore:
             tokens=[],
             audit=[],
         )
+        closed_dict = _state_to_dict(closed)
+        closed_text = json.dumps(closed_dict, indent=2, sort_keys=True)
         try:
-            _atomic_write_json(self._path, _state_to_dict(closed))
-            self._last_raw_sha256 = _sha256_hex(self._path.read_text(encoding="utf-8"))
-        except Exception as write_exc:
+            _atomic_write_json(self._path, closed_dict)
+            self._last_raw_sha256 = _sha256_hex(closed_text)
+        except OSError as write_exc:
             LOGGER.warning(
                 "Failed to persist closed fallback state to %s (corrupt file kept in place): %s",
                 self._path,
                 write_exc,
             )
-            self._last_raw_sha256 = None
+            self._last_raw_sha256 = corrupt_digest
         return closed
 
     def _sync_from_disk_locked(self, *, fail_on_io: bool = False) -> None:
@@ -424,7 +425,7 @@ class AgentAccessStore:
             parsed = json.loads(raw_bytes.decode("utf-8"))
             state = _state_from_dict(parsed)
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError, KeyError, TypeError) as exc:
-            self._state = self._quarantine_and_close_locked(exc)
+            self._state = self._quarantine_and_close_locked(exc, corrupt_digest=digest)
             return
         self._state = state
         self._last_raw_sha256 = digest
@@ -456,7 +457,9 @@ class AgentAccessStore:
             self._last_raw_sha256 = hashlib.sha256(raw_bytes).hexdigest()
             return state
         except (UnicodeDecodeError, json.JSONDecodeError, ValueError, KeyError, TypeError) as exc:
-            return self._quarantine_and_close_locked(exc)
+            return self._quarantine_and_close_locked(
+                exc, corrupt_digest=hashlib.sha256(raw_bytes).hexdigest()
+            )
 
     def _persist_locked(self, nxt_state: _PersistedState, action: str) -> None:
         raw_text = json.dumps(_state_to_dict(nxt_state), indent=2, sort_keys=True)
@@ -740,10 +743,10 @@ class AgentAccessStore:
             status_code=status_code,
         )
         with self._lock, _interprocess_lock(self._lock_path):
-            self._sync_from_disk_locked(fail_on_io=False)
-            audit = [*self._state.audit, entry][-MAX_AUDIT_ENTRIES:]
-            nxt_state = _PersistedState(policy=self._state.policy, tokens=list(self._state.tokens), audit=audit)
             try:
+                self._sync_from_disk_locked(fail_on_io=True)
+                audit = [*self._state.audit, entry][-MAX_AUDIT_ENTRIES:]
+                nxt_state = _PersistedState(policy=self._state.policy, tokens=list(self._state.tokens), audit=audit)
                 self._persist_locked(nxt_state, "audit")
             except AgentStoreError as exc:
                 self._audit_persist_failures += 1
