@@ -8,7 +8,7 @@ import hmac
 import json
 import logging
 import os
-import secrets
+import shutil
 import threading
 import time
 from collections import deque
@@ -132,6 +132,8 @@ def _truncate(value: str, limit: int) -> str:
 
 
 def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
+    import secrets
+
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"{path.name}.tmp.{os.getpid()}.{secrets.token_hex(4)}")
     raw = json.dumps(payload, indent=2, sort_keys=True).encode("utf-8")
@@ -163,31 +165,43 @@ def _state_to_dict(state: _PersistedState) -> dict[str, Any]:
     }
 
 
+def _require_bool(mapping: dict[str, Any], key: str, default: bool) -> bool:
+    if key not in mapping:
+        return default
+    value = mapping[key]
+    if not isinstance(value, bool):
+        raise ValueError(f"Agent policy field '{key}' must be a boolean.")
+    return value
+
+
 def _state_from_dict(raw: Any) -> _PersistedState:
     if not isinstance(raw, dict):
         raise ValueError("Agent access state root must be a JSON object.")
-    pol_raw = raw.get("policy") or {}
-    if not isinstance(pol_raw, dict):
+    if "policy" in raw and not isinstance(raw["policy"], dict):
         raise ValueError("Agent access policy must be a JSON object.")
+    pol_raw = raw.get("policy", {})
     policy = AgentAccessPolicy(
-        public_agents_enabled=bool(pol_raw.get("public_agents_enabled", True)),
-        ai_training_allowed=bool(pol_raw.get("ai_training_allowed", False)),
-        delegated_agents_enabled=bool(pol_raw.get("delegated_agents_enabled", False)),
+        public_agents_enabled=_require_bool(pol_raw, "public_agents_enabled", True),
+        ai_training_allowed=_require_bool(pol_raw, "ai_training_allowed", False),
+        delegated_agents_enabled=_require_bool(pol_raw, "delegated_agents_enabled", False),
         rate_limit_per_minute=pol_raw.get("rate_limit_per_minute", DEFAULT_RATE_LIMIT_PER_MINUTE),
     ).clamped()
 
-    tokens_raw = raw.get("tokens") or []
-    if not isinstance(tokens_raw, list):
+    if "tokens" in raw and not isinstance(raw["tokens"], list):
         raise ValueError("Agent access tokens must be a JSON list.")
+    tokens_raw = raw.get("tokens", [])
     tokens: list[_StoredToken] = []
     for item in tokens_raw:
         if not isinstance(item, dict):
             raise ValueError("Agent token entry must be a JSON object.")
+        scopes_raw = item.get("scopes", [])
+        if not isinstance(scopes_raw, list) or not all(isinstance(s, str) for s in scopes_raw):
+            raise ValueError("Agent token scopes must be a JSON list of strings.")
         tokens.append(
             _StoredToken(
                 id=str(item["id"]),
                 name=str(item["name"]),
-                scopes=[str(s) for s in item.get("scopes", [])],
+                scopes=list(scopes_raw),
                 secret_sha256=str(item["secret_sha256"]),
                 created_at_unix_ms=int(item["created_at_unix_ms"]),
                 expires_at_unix_ms=int(item["expires_at_unix_ms"])
@@ -200,9 +214,9 @@ def _state_from_dict(raw: Any) -> _PersistedState:
             )
         )
 
-    audit_raw = raw.get("audit") or []
-    if not isinstance(audit_raw, list):
+    if "audit" in raw and not isinstance(raw["audit"], list):
         raise ValueError("Agent access audit must be a JSON list.")
+    audit_raw = raw.get("audit", [])
     audit: list[AgentAuditEntry] = []
     for item in audit_raw[-MAX_AUDIT_ENTRIES:]:
         if not isinstance(item, dict):
@@ -256,28 +270,50 @@ class AgentAccessStore:
         self._ping_count = 0
         self._last_ping_unix_ms: int | None = None
         self._audit_persist_failures = 0
+        self._last_stat: tuple[int, int] | None = None
         self._state = self._load_initial(default_policy or AgentAccessPolicy())
+
+    @staticmethod
+    def _mono_ms() -> int:
+        return int(time.monotonic() * 1000)
+
+    def _stat_key(self) -> tuple[int, int] | None:
+        try:
+            st = self._path.stat()
+            return (st.st_mtime_ns, st.st_size)
+        except OSError:
+            return None
+
+    def _sync_from_disk_locked(self) -> None:
+        cur_stat = self._stat_key()
+        if cur_stat is None or cur_stat == self._last_stat:
+            return
+        self._state = self._load_initial(self._state.policy)
 
     def _load_initial(self, default_policy: AgentAccessPolicy) -> _PersistedState:
         if not self._path.exists():
+            self._last_stat = None
             return _PersistedState(policy=default_policy.clamped())
         try:
             parsed = json.loads(self._path.read_text(encoding="utf-8"))
-            return _state_from_dict(parsed)
+            state = _state_from_dict(parsed)
+            self._last_stat = self._stat_key()
+            return state
         except Exception as exc:
             stamp = _now_ms()
             backup = self._path.with_name(f"{self._path.name}.corrupt.{stamp}")
-            renamed = False
             try:
-                self._path.rename(backup)
-                renamed = True
-                LOGGER.warning("Quarantined corrupt agent access sidecar to %s", backup)
-            except OSError as rename_exc:
+                # Copy corrupt file for forensics FIRST so that if writing the closed
+                # fallback fails (e.g. disk full), the corrupt file stays in place and
+                # subsequent restarts continue failing closed instead of reopening defaults.
+                shutil.copy2(self._path, backup)
+                LOGGER.warning("Backed up corrupt agent access sidecar to %s", backup)
+            except OSError as copy_exc:
                 LOGGER.warning(
-                    "Failed to quarantine corrupt agent access sidecar %s -> %s: %s",
+                    "Failed to back up corrupt agent access sidecar %s -> %s: %s",
                     self._path,
                     backup,
-                    rename_exc,
+                    copy_exc,
                 )
             LOGGER.warning(
                 "Corrupt agent access state (%s) at %s; failing closed across restarts.",
@@ -294,19 +330,21 @@ class AgentAccessStore:
                 tokens=[],
                 audit=[],
             )
-            if renamed:
-                try:
-                    _atomic_write_json(self._path, _state_to_dict(closed))
-                except Exception as write_exc:
-                    LOGGER.warning(
-                        "Failed to persist closed fallback state to %s: %s",
-                        self._path,
-                        write_exc,
-                    )
+            try:
+                _atomic_write_json(self._path, _state_to_dict(closed))
+                self._last_stat = self._stat_key()
+            except Exception as write_exc:
+                LOGGER.warning(
+                    "Failed to persist closed fallback state to %s (corrupt file kept in place): %s",
+                    self._path,
+                    write_exc,
+                )
+                self._last_stat = self._stat_key()
             return closed
 
     def policy(self) -> AgentAccessPolicy:
         with self._lock:
+            self._sync_from_disk_locked()
             return self._state.policy
 
     def update_policy(
@@ -318,6 +356,7 @@ class AgentAccessStore:
         rate_limit_per_minute: int | None = None,
     ) -> AgentAccessPolicy:
         with self._lock:
+            self._sync_from_disk_locked()
             cur = self._state.policy
             limit = cur.rate_limit_per_minute if rate_limit_per_minute is None else rate_limit_per_minute
             if isinstance(limit, bool) or not isinstance(limit, int) or not (1 <= limit <= MAX_RATE_LIMIT_PER_MINUTE):
@@ -341,10 +380,12 @@ class AgentAccessStore:
             except Exception as exc:
                 raise AgentStoreError(f"Failed to persist policy: {exc}", kind="storage") from exc
             self._state = nxt_state
+            self._last_stat = self._stat_key()
             return nxt_policy
 
     def list_tokens(self) -> list[AgentTokenSummary]:
         with self._lock:
+            self._sync_from_disk_locked()
             return [t.summary() for t in self._state.tokens]
 
     def create_token(
@@ -375,9 +416,19 @@ class AgentAccessStore:
             norm_scopes = sorted(seen)
         expires_at: int | None = None
         if ttl_seconds is not None:
-            if isinstance(ttl_seconds, bool) or not isinstance(ttl_seconds, int) or ttl_seconds <= 0:
-                raise AgentStoreError("ttl_seconds must be a positive integer.", kind="validation")
+            if (
+                isinstance(ttl_seconds, bool)
+                or not isinstance(ttl_seconds, int)
+                or ttl_seconds <= 0
+                or ttl_seconds > 315_360_000
+            ):
+                raise AgentStoreError(
+                    "ttl_seconds must be a positive integer up to 315360000 (10 years).",
+                    kind="validation",
+                )
             expires_at = ts + ttl_seconds * 1000
+
+        import secrets
 
         token_id = secrets.token_hex(8)
         secret_part = base64.urlsafe_b64encode(secrets.token_bytes(24)).decode("ascii").rstrip("=")
@@ -393,6 +444,7 @@ class AgentAccessStore:
             created_by=created_by,
         )
         with self._lock:
+            self._sync_from_disk_locked()
             active_count = sum(
                 1
                 for t in self._state.tokens
@@ -407,11 +459,13 @@ class AgentAccessStore:
             except Exception as exc:
                 raise AgentStoreError(f"Failed to persist token: {exc}", kind="storage") from exc
             self._state = nxt_state
+            self._last_stat = self._stat_key()
             return stored.summary(), bearer
 
     def revoke_token(self, token_id: str, *, now_ms: int | None = None) -> AgentTokenSummary | None:
         ts = _now_ms() if now_ms is None else now_ms
         with self._lock:
+            self._sync_from_disk_locked()
             idx = next((i for i, t in enumerate(self._state.tokens) if t.id == token_id), None)
             if idx is None:
                 return None
@@ -436,22 +490,23 @@ class AgentAccessStore:
                 except Exception as exc:
                     raise AgentStoreError(f"Failed to persist revocation: {exc}", kind="storage") from exc
                 self._state = nxt_state
+                self._last_stat = self._stat_key()
             return cur.summary()
 
-    def _invalid_auth_failure(self, now_ms: int, code: str, message: str) -> BearerAuthFailure:
-        cutoff = now_ms - WINDOW_MS
+    def _invalid_auth_failure(self, mono_ms: int, code: str, message: str) -> BearerAuthFailure:
+        cutoff = mono_ms - WINDOW_MS
         while self._invalid_auth_window and self._invalid_auth_window[0] <= cutoff:
             self._invalid_auth_window.popleft()
         if len(self._invalid_auth_window) >= INVALID_AUTH_LIMIT_PER_MINUTE:
             oldest = self._invalid_auth_window[0]
-            retry_after = max(1, (oldest + WINDOW_MS - now_ms + 999) // 1000)
+            retry_after = max(1, (oldest + WINDOW_MS - mono_ms + 999) // 1000)
             return BearerAuthFailure(
                 status=429,
                 code="agent_auth_rate_limited",
                 message="Too many invalid agent authentication attempts.",
                 retry_after_secs=retry_after,
             )
-        self._invalid_auth_window.append(now_ms)
+        self._invalid_auth_window.append(mono_ms)
         return BearerAuthFailure(status=401, code=code, message=message)
 
     def authenticate_bearer(
@@ -462,7 +517,9 @@ class AgentAccessStore:
     ) -> VerifiedAgentPrincipal | BearerAuthFailure:
         """Verify Authorization: Bearer tl_agent_... without locking out valid tokens."""
         ts = _now_ms() if now_ms is None else now_ms
+        mono_ts = self._mono_ms() if now_ms is None else now_ms
         with self._lock:
+            self._sync_from_disk_locked()
             if not self._state.policy.delegated_agents_enabled:
                 return BearerAuthFailure(
                     status=403,
@@ -479,24 +536,24 @@ class AgentAccessStore:
             raw = auth_header.strip()
             if len(raw) < 7 or raw[:7].lower() != "bearer ":
                 return self._invalid_auth_failure(
-                    ts, "invalid_agent_token", "Authorization header must use Bearer <agent-token>."
+                    mono_ts, "invalid_agent_token", "Authorization header must use Bearer <agent-token>."
                 )
             token_str = raw[7:].strip()
             if not token_str.startswith(TOKEN_PREFIX):
-                return self._invalid_auth_failure(ts, "invalid_agent_token", "Invalid agent token format.")
+                return self._invalid_auth_failure(mono_ts, "invalid_agent_token", "Invalid agent token format.")
             rest = token_str[len(TOKEN_PREFIX) :]
             if "." not in rest:
-                return self._invalid_auth_failure(ts, "invalid_agent_token", "Invalid agent token format.")
+                return self._invalid_auth_failure(mono_ts, "invalid_agent_token", "Invalid agent token format.")
             token_id, secret_part = rest.split(".", 1)
             if not token_id or not secret_part:
-                return self._invalid_auth_failure(ts, "invalid_agent_token", "Invalid agent token format.")
+                return self._invalid_auth_failure(mono_ts, "invalid_agent_token", "Invalid agent token format.")
 
             matched = next((t for t in self._state.tokens if t.id == token_id), None)
             if matched is None:
-                return self._invalid_auth_failure(ts, "invalid_agent_token", "Unknown or invalid agent token.")
+                return self._invalid_auth_failure(mono_ts, "invalid_agent_token", "Unknown or invalid agent token.")
             candidate_hash = _sha256_hex(secret_part)
             if not hmac.compare_digest(matched.secret_sha256, candidate_hash):
-                return self._invalid_auth_failure(ts, "invalid_agent_token", "Unknown or invalid agent token.")
+                return self._invalid_auth_failure(mono_ts, "invalid_agent_token", "Unknown or invalid agent token.")
             if matched.revoked_at_unix_ms is not None:
                 return BearerAuthFailure(
                     status=401, code="agent_token_revoked", message="Agent token has been revoked."
@@ -513,9 +570,10 @@ class AgentAccessStore:
 
     def check_rate_limit(self, token_id: str, *, now_ms: int | None = None) -> int | None:
         """Return Retry-After seconds if rate-limited, else None."""
-        ts = _now_ms() if now_ms is None else now_ms
-        cutoff = ts - WINDOW_MS
+        mono_ts = self._mono_ms() if now_ms is None else now_ms
+        cutoff = mono_ts - WINDOW_MS
         with self._lock:
+            self._sync_from_disk_locked()
             limit = self._state.policy.rate_limit_per_minute
             stale = [k for k, dq in self._rate_windows.items() if not dq or dq[-1] <= cutoff]
             for k in stale:
@@ -524,8 +582,8 @@ class AgentAccessStore:
             while dq and dq[0] <= cutoff:
                 dq.popleft()
             if len(dq) >= limit:
-                return max(1, (dq[0] + WINDOW_MS - ts + 999) // 1000)
-            dq.append(ts)
+                return max(1, (dq[0] + WINDOW_MS - mono_ts + 999) // 1000)
+            dq.append(mono_ts)
             return None
 
     def record_ping(self, *, now_ms: int | None = None) -> None:
@@ -572,6 +630,7 @@ class AgentAccessStore:
             status_code=status_code,
         )
         with self._lock:
+            self._sync_from_disk_locked()
             audit = [*self._state.audit, entry][-MAX_AUDIT_ENTRIES:]
             nxt_state = _PersistedState(policy=self._state.policy, tokens=list(self._state.tokens), audit=audit)
             try:
@@ -581,9 +640,11 @@ class AgentAccessStore:
                 LOGGER.warning("Failed to persist agent audit entry to %s: %s", self._path, exc)
             else:
                 self._state = nxt_state
+                self._last_stat = self._stat_key()
 
     def audit_snapshot(self) -> dict[str, Any]:
         with self._lock:
+            self._sync_from_disk_locked()
             return {
                 "entries": [asdict(e) for e in reversed(self._state.audit)],
                 "rejected_summary": asdict(self._rejected),

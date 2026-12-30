@@ -31,9 +31,11 @@ class HumanOnlyAccessError(HTTPException):
 
 def assert_human_only_route(request: Request) -> None:
     """Reject delegated agent Bearer tokens on human-only municipal actions."""
-    auth = request.headers.get("authorization", "")
-    if auth.strip().lower().startswith("bearer tl_agent_"):
-        raise HumanOnlyAccessError()
+    raw = request.headers.get("authorization", "").strip()
+    if len(raw) >= 7 and raw[:7].lower() == "bearer ":
+        token_part = raw[7:].strip()
+        if token_part.lower().startswith("tl_agent_"):
+            raise HumanOnlyAccessError()
 
 
 class _PolicyPatchBody(BaseModel):
@@ -113,18 +115,24 @@ def mount_agent_ready(
             build_public_openapi(app, title=f"{product_name} Public API", version=version)
         )
 
-    @app.get("/api/v1/agent/policy", include_in_schema=False)
+    @app.get(
+        "/api/v1/agent/policy",
+        dependencies=[Depends(assert_human_only_route)],
+        include_in_schema=False,
+    )
     def _get_policy(operator: Any = Depends(require_operator)) -> dict[str, Any]:
         del operator
         return asdict(store.policy())
 
-    @app.put("/api/v1/agent/policy", include_in_schema=False)
+    @app.put(
+        "/api/v1/agent/policy",
+        dependencies=[Depends(assert_human_only_route)],
+        include_in_schema=False,
+    )
     def _put_policy(
         body: _PolicyPatchBody,
-        request: Request,
         operator: Any = Depends(require_operator),
     ) -> dict[str, Any]:
-        assert_human_only_route(request)
         del operator
         try:
             updated = store.update_policy(
@@ -137,18 +145,25 @@ def mount_agent_ready(
             raise HTTPException(status_code=422 if exc.kind == "validation" else 500, detail=str(exc)) from exc
         return asdict(updated)
 
-    @app.get("/api/v1/agent/tokens", include_in_schema=False)
+    @app.get(
+        "/api/v1/agent/tokens",
+        dependencies=[Depends(assert_human_only_route)],
+        include_in_schema=False,
+    )
     def _list_tokens(operator: Any = Depends(require_operator)) -> dict[str, Any]:
         del operator
         return {"tokens": [asdict(t) for t in store.list_tokens()]}
 
-    @app.post("/api/v1/agent/tokens", status_code=201, include_in_schema=False)
+    @app.post(
+        "/api/v1/agent/tokens",
+        status_code=201,
+        dependencies=[Depends(assert_human_only_route)],
+        include_in_schema=False,
+    )
     def _create_token(
         body: _CreateTokenBody,
-        request: Request,
         operator: Any = Depends(require_operator),
     ) -> dict[str, Any]:
-        assert_human_only_route(request)
         actor = str(operator) if operator is not None else "operator"
         try:
             summary_obj, bearer = store.create_token(
@@ -161,13 +176,15 @@ def mount_agent_ready(
             raise HTTPException(status_code=422 if exc.kind == "validation" else 500, detail=str(exc)) from exc
         return {"token": asdict(summary_obj), "bearer_token": bearer}
 
-    @app.delete("/api/v1/agent/tokens/{token_id}", include_in_schema=False)
+    @app.delete(
+        "/api/v1/agent/tokens/{token_id}",
+        dependencies=[Depends(assert_human_only_route)],
+        include_in_schema=False,
+    )
     def _revoke_token(
         token_id: str,
-        request: Request,
         operator: Any = Depends(require_operator),
     ) -> dict[str, Any]:
-        assert_human_only_route(request)
         del operator
         try:
             revoked = store.revoke_token(token_id)
@@ -177,7 +194,11 @@ def mount_agent_ready(
             raise HTTPException(status_code=404, detail="Agent token not found.")
         return {"token": asdict(revoked)}
 
-    @app.get("/api/v1/agent/audit", include_in_schema=False)
+    @app.get(
+        "/api/v1/agent/audit",
+        dependencies=[Depends(assert_human_only_route)],
+        include_in_schema=False,
+    )
     def _get_audit(operator: Any = Depends(require_operator)) -> dict[str, Any]:
         del operator
         return store.audit_snapshot()
@@ -218,16 +239,33 @@ def mount_agent_ready(
         try:
             payload = await request.json()
         except Exception:
+            store.record_audit(
+                token_id=auth_result.token_id,
+                token_name=auth_result.token_name,
+                method="POST",
+                target="mcp:invalid_json",
+                outcome="parse_error",
+                status_code=400,
+            )
             return JSONResponse(status_code=400, content=_mcp_error(None, -32700, "Invalid JSON."))
         if not isinstance(payload, dict) or payload.get("jsonrpc") != "2.0":
+            store.record_audit(
+                token_id=auth_result.token_id,
+                token_name=auth_result.token_name,
+                method="POST",
+                target="mcp:invalid_request",
+                outcome="invalid_request",
+                status_code=200,
+            )
             return JSONResponse(
                 status_code=200,
                 content=_mcp_error(payload.get("id") if isinstance(payload, dict) else None, -32600, "Invalid JSON-RPC 2.0 request."),
             )
 
         method = payload.get("method")
+        has_id = "id" in payload
         rpc_id = payload.get("id")
-        if method == "notifications/initialized":
+        if method == "notifications/initialized" or (isinstance(method, str) and method.startswith("notifications/") and not has_id):
             return Response(status_code=202)
         if method == "initialize":
             store.record_audit(
@@ -311,7 +349,27 @@ def mount_agent_ready(
                         },
                     ),
                 )
-            data = handler()
+            try:
+                data = handler()
+            except Exception as exc:
+                store.record_audit(
+                    token_id=auth_result.token_id,
+                    token_name=auth_result.token_name,
+                    method="POST",
+                    target=f"mcp:tool:{tool_name}",
+                    outcome="tool_error",
+                    status_code=200,
+                )
+                return JSONResponse(
+                    status_code=200,
+                    content=_mcp_ok(
+                        rpc_id,
+                        {
+                            "content": [{"type": "text", "text": f"Tool execution error: {type(exc).__name__}"}],
+                            "isError": True,
+                        },
+                    ),
+                )
             store.record_audit(
                 token_id=auth_result.token_id,
                 token_name=auth_result.token_name,
@@ -330,4 +388,12 @@ def mount_agent_ready(
                     },
                 ),
             )
+        store.record_audit(
+            token_id=auth_result.token_id,
+            token_name=auth_result.token_name,
+            method="POST",
+            target=f"mcp:{method}",
+            outcome="method_not_found",
+            status_code=200,
+        )
         return JSONResponse(status_code=200, content=_mcp_error(rpc_id, -32601, f"Method not found: {method}"))

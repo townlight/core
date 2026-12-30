@@ -18,11 +18,11 @@ from fastapi.testclient import TestClient
 from townlight_core.agent_ready import (
     AgentAccessPolicy,
     AgentAccessStore,
+    BearerAuthFailure,
     assert_human_only_route,
     build_public_openapi,
     env_flag,
     mount_agent_ready,
-    render_robots_txt,
 )
 
 
@@ -52,6 +52,10 @@ def _make_app(tmp_path: Path, *, default_policy: AgentAccessPolicy | None = None
         assert_human_only_route(request)
         return {"secret": operator}
 
+    @app.get("/healthcare/patients")
+    def healthcare_patients() -> dict[str, Any]:
+        return {"patients": []}
+
     @app.post("/api/staff/release")
     def staff_release(request: Request, operator: str = Depends(require_operator)) -> dict[str, Any]:
         assert_human_only_route(request)
@@ -68,6 +72,7 @@ def _make_app(tmp_path: Path, *, default_policy: AgentAccessPolicy | None = None
         mcp_tools={
             "module_health": ("read", "Return health.", lambda: {"ok": True}),
             "list_schedules": ("schedule_read", "List schedules.", lambda: {"schedules": []}),
+            "boom_tool": ("read", "Always crashes.", lambda: 1 / 0),
         },
     )
     return app, store
@@ -102,16 +107,19 @@ def test_discovery_openapi_isolation_and_route_truth(tmp_path: Path) -> None:
     pub_spec = client.get("/api/v1/public/openapi.json").json()
     assert "/health" in pub_spec["paths"]
     assert "/api/v1/public/catalog" in pub_spec["paths"]
+    assert "/healthcare/patients" not in pub_spec["paths"]
     assert not any(p.startswith("/api/staff") or p.startswith("/api/v1/agent") for p in pub_spec["paths"])
     assert "securitySchemes" not in pub_spec.get("components", {})
 
     # Full app schema must remain untouched.
     full_spec = app.openapi()
     assert "/api/staff/secret" in full_spec["paths"]
+    assert "/healthcare/patients" in full_spec["paths"]
 
     # Route-truth check: every path mentioned in runtime /llms.txt and static docs/llms.txt exists.
     registered = {route.path for route in app.routes if hasattr(route, "path")}
-    for text in (llms.text, Path("docs/llms.txt").read_text(encoding="utf-8")):
+    repo_root = Path(__file__).resolve().parents[1]
+    for text in (llms.text, (repo_root / "docs" / "llms.txt").read_text(encoding="utf-8")):
         for match in re.findall(r"`(/[A-Za-z0-9_./{}-]+)`", text):
             assert match in registered, f"Undocumented or missing route: {match}"
 
@@ -142,6 +150,29 @@ def test_corrupt_sidecar_quarantines_and_persists_closed_across_restarts(tmp_pat
     assert "Disallow: /" in r2
 
 
+@pytest.mark.parametrize(
+    "bad_payload",
+    [
+        {"schema_version": 1, "policy": {"public_agents_enabled": "false", "ai_training_allowed": "false", "delegated_agents_enabled": "false"}},
+        {"schema_version": 1, "policy": []},
+        {"schema_version": 1, "policy": False},
+        {"schema_version": 1, "policy": {}, "tokens": {}},
+        {"schema_version": 1, "policy": {}, "tokens": False},
+        {"schema_version": 1, "policy": {}, "tokens": [{"id": "t1", "name": "n", "scopes": "read", "secret_sha256": "x", "created_at_unix_ms": 1}]},
+    ],
+)
+def test_corrupt_typed_fields_fail_closed_and_quarantine(tmp_path: Path, bad_payload: dict[str, Any]) -> None:
+    sidecar = tmp_path / "agent-access.json"
+    sidecar.write_text(json.dumps(bad_payload), encoding="utf-8")
+    app, _ = _make_app(tmp_path)
+    c = TestClient(app)
+    backups = list(tmp_path.glob("agent-access.json.corrupt.*"))
+    assert len(backups) == 1
+    assert "search=no, ai-input=no, ai-train=no" in c.get("/robots.txt").text
+    assert "Disallow: /" in c.get("/robots.txt").text
+    assert c.post("/api/v1/agent/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"}).status_code == 403
+
+
 def test_tokens_scopes_non_lockout_throttle_ping_and_human_only_gate(tmp_path: Path) -> None:
     app, store = _make_app(tmp_path)
     client = TestClient(app)
@@ -155,7 +186,7 @@ def test_tokens_scopes_non_lockout_throttle_ping_and_human_only_gate(tmp_path: P
     # Default off -> 403
     assert client.post("/api/v1/agent/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "ping"}).status_code == 403
 
-    # Enable delegated agents with limit 10/min (enough for scope/tool checks + non-lockout check).
+    # Enable delegated agents with limit 300/min (enough for scope/tool checks + ping flood test).
     pol = client.put(
         "/api/v1/agent/policy",
         headers=op,
@@ -174,9 +205,15 @@ def test_tokens_scopes_non_lockout_throttle_ping_and_human_only_gate(tmp_path: P
     bearer = created.json()["bearer_token"]
     agent_h = {"Authorization": f"Bearer {bearer}"}
 
-    # Agent Bearer token rejected on human-only routes even if caller also sends operator header.
+    # Agent Bearer token rejected on human-only routes even if caller also sends operator header
+    # or uses extra whitespace after Bearer.
+    double_space_h = {"Authorization": f"Bearer  {bearer}"}
     assert client.post("/api/staff/release", headers={**op, **agent_h}).status_code == 403
     assert client.put("/api/v1/agent/policy", headers={**op, **agent_h}, json={"ai_training_allowed": True}).status_code == 403
+    assert client.put("/api/v1/agent/policy", headers={**op, **double_space_h}, json={"ai_training_allowed": True}).status_code == 403
+    assert client.get("/api/v1/agent/policy", headers=double_space_h).status_code == 403
+    assert client.get("/api/v1/agent/tokens", headers=agent_h).status_code == 403
+    assert client.get("/api/v1/agent/audit", headers=agent_h).status_code == 403
 
     # Missing auth does not burn invalid-auth throttle.
     for _ in range(35):
@@ -213,12 +250,37 @@ def test_tokens_scopes_non_lockout_throttle_ping_and_human_only_gate(tmp_path: P
     )
     assert deny_call.json()["result"]["isError"] is True
 
+    # Tool crash, invalid JSON, and unknown method are audited without crashing server.
+    crash_call = client.post(
+        "/api/v1/agent/mcp",
+        headers=agent_h,
+        json={"jsonrpc": "2.0", "id": 10, "method": "tools/call", "params": {"name": "boom_tool"}},
+    )
+    assert crash_call.status_code == 200
+    assert crash_call.json()["result"]["isError"] is True
+    bad_json = client.post(
+        "/api/v1/agent/mcp",
+        headers={**agent_h, "Content-Type": "application/json"},
+        content=b"{not-json",
+    )
+    assert bad_json.status_code == 400
+    unknown_method = client.post(
+        "/api/v1/agent/mcp",
+        headers=agent_h,
+        json={"jsonrpc": "2.0", "id": 11, "method": "bogus/method"},
+    )
+    assert unknown_method.status_code == 200
+    assert unknown_method.json()["error"]["code"] == -32601
+
     # Ping flood never evicts tool-read records.
     for i in range(260):
         assert client.post("/api/v1/agent/mcp", headers=agent_h, json={"jsonrpc": "2.0", "id": i, "method": "ping"}).status_code == 200
     audit = client.get("/api/v1/agent/audit", headers=op).json()
     targets = [e["target"] for e in audit["entries"]]
     assert "mcp:tool:module_health" in targets
+    assert "mcp:tool:boom_tool" in targets
+    assert any(t == "mcp:invalid_json" or "invalid" in t for t in targets)
+    assert any("bogus/method" in t or t == "mcp:unknown_method" for t in targets)
     assert audit["ping_count"] == 261
     assert audit["rejected_summary"]["total"] >= 36
 
@@ -226,8 +288,31 @@ def test_tokens_scopes_non_lockout_throttle_ping_and_human_only_gate(tmp_path: P
     assert client.delete(f"/api/v1/agent/tokens/{tok_id}", headers=op).status_code == 200
     assert client.post("/api/v1/agent/mcp", headers=agent_h, json={"jsonrpc": "2.0", "id": 4, "method": "ping"}).status_code == 401
     reloaded = AgentAccessStore(tmp_path / "agent-access.json")
-    assert reloaded.authenticate_bearer(f"Bearer {bearer}") != ok_call  # returns BearerAuthFailure
+    revoked_res = reloaded.authenticate_bearer(f"Bearer {bearer}")
+    assert isinstance(revoked_res, BearerAuthFailure)
+    assert revoked_res.code == "agent_token_revoked"
     assert store.list_tokens()[0].revoked_at_unix_ms is not None
+
+
+def test_two_store_instances_sync_revocation_and_policy(tmp_path: Path) -> None:
+    sidecar = tmp_path / "agent-access.json"
+    store_a = AgentAccessStore(sidecar, valid_scopes=("read",))
+    store_a.update_policy(delegated_agents_enabled=True)
+    summary, bearer = store_a.create_token(name="shared-worker", scopes=["read"])
+
+    # Second store instance (simulates a second server process sharing the sidecar).
+    store_b = AgentAccessStore(sidecar, valid_scopes=("read",))
+    ok = store_b.authenticate_bearer(f"Bearer {bearer}")
+    assert not isinstance(ok, BearerAuthFailure)
+
+    # Revoke via store_a and disable public agents; store_b MUST observe both immediately.
+    store_a.revoke_token(summary.id)
+    store_a.update_policy(public_agents_enabled=False)
+
+    after_revoke = store_b.authenticate_bearer(f"Bearer {bearer}")
+    assert isinstance(after_revoke, BearerAuthFailure)
+    assert after_revoke.code == "agent_token_revoked"
+    assert store_b.policy().public_agents_enabled is False
 
 
 def test_windows_socket_reuse_50_loops(tmp_path: Path) -> None:
@@ -257,4 +342,3 @@ def test_windows_socket_reuse_50_loops(tmp_path: Path) -> None:
     finally:
         server.should_exit = True
         thread.join(timeout=5)
-        assert not json.dumps(render_robots_txt(AgentAccessPolicy())).startswith("null")

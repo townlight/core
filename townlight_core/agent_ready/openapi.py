@@ -10,7 +10,7 @@ from typing import Any
 
 from fastapi import FastAPI
 
-DEFAULT_PUBLIC_PREFIXES = ("/api/v1/public/", "/api/public/", "/health", "/healthz")
+DEFAULT_PUBLIC_PREFIXES = ("/api/v1/public/", "/api/public/")
 DEFAULT_PRIVATE_PREFIXES = (
     "/api/staff",
     "/api/admin",
@@ -22,12 +22,13 @@ DEFAULT_PRIVATE_PREFIXES = (
 
 
 def _normalize_path(raw: str) -> str:
-    decoded = raw
-    for _ in range(16):
+    decoded = raw.replace("\\", "/")
+    for _ in range(32):
         nxt = urllib.parse.unquote(decoded)
         if nxt == decoded:
             break
         decoded = nxt
+    decoded = decoded.replace("\\", "/")
     segments = [seg.split(";", 1)[0] for seg in decoded.split("/")]
     cleaned = posixpath.normpath("/".join(segments))
     if not cleaned.startswith("/"):
@@ -41,8 +42,10 @@ def _is_allowed_public_path(
     allowed_prefixes: tuple[str, ...],
     denied_prefixes: tuple[str, ...],
 ) -> bool:
+    import re
+
     norm = _normalize_path(path)
-    if "%" in norm and any(ch in norm.lower() for ch in ("%2f", "%5c", "%2e", "%3b", "%3f")):
+    if re.search(r"%[0-9a-fA-F]{2}", norm):
         return False
     for denied in denied_prefixes:
         d = denied.rstrip("/")
@@ -89,7 +92,9 @@ def build_public_openapi(
     """
     full = copy.deepcopy(app.openapi())
     allowed_set = frozenset(_normalize_path(p) for p in allowed_exact)
-    prefixes = tuple(p if p.endswith("/") or p in allowed_set else p for p in allowed_prefixes)
+    prefixes = tuple(
+        p if p.endswith("/") else (p + "/") for p in allowed_prefixes if p.strip("/")
+    )
     denied = tuple(denied_prefixes)
 
     filtered_paths: dict[str, Any] = {}

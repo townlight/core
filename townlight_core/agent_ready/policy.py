@@ -160,7 +160,7 @@ def render_llms_txt(
             [
                 "",
                 "## Delegated Agent Access (Operator-Controlled, Default Off)",
-                f"- MCP JSON-RPC endpoint: `POST {mcp_path}` (requires scoped `Authorization: Bearer tl_agent_...` token and operator opt-in).",
+                f"- MCP JSON-RPC endpoint: `POST {mcp_path}` (requires scoped `Authorization: Bearer tl_agent_...` token and operator opt-in; host module supplies operator UI controls).",
                 f"- Operator controls (human operator session only): {', '.join(f'`{r}`' for r in operator_routes)}.",
             ]
         )

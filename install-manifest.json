@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "product": "Townlight Core",
-  "summary": "Shared municipal platform package for the Townlight suite (post-v1.3.0.dev4 main adds the reusable townlight_core.agent_ready Level 0-3 library for FastAPI modules).",
+  "summary": "Shared municipal platform Python library for the Townlight suite (post-v1.3.0.dev4 main adds the reusable single-process townlight_core.agent_ready Level 0-3 library for FastAPI modules; host modules supply the /health route, operator UI, and CLI).",
   "version": "1.3.0.dev4",
   "license": "Apache-2.0",
   "homepage": "https://townlight.github.io/manuals/core.html",
