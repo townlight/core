@@ -265,7 +265,7 @@ def mount_agent_ready(
         method = payload.get("method")
         has_id = "id" in payload
         rpc_id = payload.get("id")
-        if method == "notifications/initialized" or (isinstance(method, str) and method.startswith("notifications/") and not has_id):
+        if isinstance(method, str) and method.startswith("notifications/") and not has_id:
             return Response(status_code=202)
         if method == "initialize":
             store.record_audit(
@@ -351,6 +351,7 @@ def mount_agent_ready(
                 )
             try:
                 data = handler()
+                encoded_data = json.dumps(data)
             except Exception as exc:
                 store.record_audit(
                     token_id=auth_result.token_id,
@@ -383,7 +384,7 @@ def mount_agent_ready(
                 content=_mcp_ok(
                     rpc_id,
                     {
-                        "content": [{"type": "text", "text": json.dumps(data)}],
+                        "content": [{"type": "text", "text": encoded_data}],
                         "isError": False,
                     },
                 ),

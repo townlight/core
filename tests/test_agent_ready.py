@@ -315,6 +315,100 @@ def test_two_store_instances_sync_revocation_and_policy(tmp_path: Path) -> None:
     assert store_b.policy().public_agents_enabled is False
 
 
+def test_two_real_processes_never_wipe_or_resurrect_tokens(tmp_path: Path) -> None:
+    import subprocess
+    import sys
+
+    sidecar = tmp_path / "agent-access.json"
+    store = AgentAccessStore(sidecar, valid_scopes=("read",))
+    store.update_policy(delegated_agents_enabled=True)
+    seed_summary, seed_bearer = store.create_token(name="seed", scopes=["read"])
+    repo_root = str(Path(__file__).resolve().parents[1])
+
+    worker = f"""
+import sys
+sys.path.insert(0, {repo_root!r})
+from pathlib import Path
+from townlight_core.agent_ready import AgentAccessStore, BearerAuthFailure
+s = AgentAccessStore(Path({str(sidecar)!r}), valid_scopes=("read",))
+mode = sys.argv[1]
+for i in range(25):
+    if mode == "writer":
+        tok, br = s.create_token(name=f"w-{{i}}", scopes=["read"])
+        s.revoke_token(tok.id)
+        res = s.authenticate_bearer(f"Bearer {{br}}")
+        assert isinstance(res, BearerAuthFailure) and res.code == "agent_token_revoked", res
+    else:
+        s.list_tokens()
+        s.audit_snapshot()
+        s.authenticate_bearer("Bearer {seed_bearer}")
+"""
+    p1 = subprocess.Popen([sys.executable, "-c", worker, "writer"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    p2 = subprocess.Popen([sys.executable, "-c", worker, "reader"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    out1, err1 = p1.communicate(timeout=30)
+    out2, err2 = p2.communicate(timeout=30)
+    assert p1.returncode == 0, f"writer failed: {out1} {err1}"
+    assert p2.returncode == 0, f"reader failed: {out2} {err2}"
+    assert list(tmp_path.glob("agent-access.json.corrupt.*")) == [], "Busy file was falsely quarantined!"
+    reloaded = AgentAccessStore(sidecar, valid_scopes=("read",))
+    ids = {t.id for t in reloaded.list_tokens()}
+    assert seed_summary.id in ids, "Seed token was wiped under concurrent access!"
+    assert len(ids) == 26, f"Expected 26 tokens, got {len(ids)}"
+
+
+def test_transient_read_error_does_not_wipe_sidecar(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    sidecar = tmp_path / "agent-access.json"
+    store = AgentAccessStore(sidecar, valid_scopes=("read",))
+    store.update_policy(delegated_agents_enabled=True)
+    summary, _ = store.create_token(name="keep-me", scopes=["read"])
+
+    def _boom(_self: Path) -> bytes:
+        raise PermissionError("busy file")
+
+    monkeypatch.setattr(Path, "read_bytes", _boom)
+    # Read sync ignores transient PermissionError instead of quarantining/wiping.
+    assert any(t.id == summary.id for t in store.list_tokens())
+    assert list(tmp_path.glob("agent-access.json.corrupt.*")) == []
+
+
+def test_non_json_tool_result_audited_as_tool_error(tmp_path: Path) -> None:
+    app, _ = _make_app(tmp_path)
+    from townlight_core.agent_ready import mount_agent_ready
+
+    store2 = AgentAccessStore(tmp_path / "nonjson.json", valid_scopes=("read",))
+    app2 = FastAPI()
+
+    def req_op(x_operator: str | None = Header(default=None)) -> str:
+        if x_operator != "clerk-1":
+            raise HTTPException(status_code=401)
+        return x_operator
+
+    mount_agent_ready(
+        app2,
+        product_name="Demo",
+        version="1.0.0",
+        summary="Test",
+        store=store2,
+        require_operator=req_op,
+        public_routes=(),
+        mcp_tools={"bad_json_tool": ("read", "Returns unserializable object.", lambda: object())},
+    )
+    c = TestClient(app2)
+    op = {"X-Operator": "clerk-1"}
+    c.put("/api/v1/agent/policy", headers=op, json={"delegated_agents_enabled": True})
+    bearer = c.post("/api/v1/agent/tokens", headers=op, json={"name": "t", "scopes": ["read"]}).json()["bearer_token"]
+    r = c.post(
+        "/api/v1/agent/mcp",
+        headers={"Authorization": f"Bearer {bearer}"},
+        json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "bad_json_tool"}},
+    )
+    assert r.status_code == 200
+    assert r.json()["result"]["isError"] is True
+    audit = c.get("/api/v1/agent/audit", headers=op).json()
+    entry = next(e for e in audit["entries"] if e["target"] == "mcp:tool:bad_json_tool")
+    assert entry["outcome"] == "tool_error"
+
+
 def test_windows_socket_reuse_50_loops(tmp_path: Path) -> None:
     app, _ = _make_app(tmp_path)
     sock = socket.socket()

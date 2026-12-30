@@ -12,7 +12,8 @@ import shutil
 import threading
 import time
 from collections import deque
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -135,14 +136,24 @@ def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
     import secrets
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.tmp.{os.getpid()}.{secrets.token_hex(4)}")
+    tmp = path.with_name(f"{path.name}.tmp.{os.getpid()}.{threading.get_ident()}.{secrets.token_hex(4)}")
     raw = json.dumps(payload, indent=2, sort_keys=True).encode("utf-8")
     try:
         with open(tmp, "wb") as handle:
             handle.write(raw)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(tmp, path)
+        last_err: OSError | None = None
+        for attempt in range(10):
+            try:
+                os.replace(tmp, path)
+                last_err = None
+                break
+            except PermissionError as exc:
+                last_err = exc
+                time.sleep(0.01 * (attempt + 1))
+        if last_err is not None:
+            raise last_err
         if os.name != "nt":
             dir_fd = os.open(str(path.parent), os.O_RDONLY)
             try:
@@ -155,6 +166,58 @@ def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
         except OSError:
             pass
         raise
+
+
+@contextmanager
+def _interprocess_lock(lock_path: Path, timeout_s: float = 5.0) -> Iterator[None]:
+    """Serialize sidecar reads and writes across processes without wiping busy files."""
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    handle = open(lock_path, "a+b")
+    try:
+        deadline = time.monotonic() + timeout_s
+        if os.name == "nt":
+            import msvcrt
+
+            while True:
+                try:
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError(f"Timed out acquiring lock {lock_path}") from None
+                    time.sleep(0.005)
+        else:
+            import fcntl
+
+            while True:
+                try:
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError(f"Timed out acquiring lock {lock_path}") from None
+                    time.sleep(0.005)
+        try:
+            yield
+        finally:
+            if os.name == "nt":
+                import msvcrt
+
+                try:
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+                except OSError:
+                    pass
+            else:
+                import fcntl
+
+                try:
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+                except OSError:
+                    pass
+    finally:
+        handle.close()
 
 
 def _state_to_dict(state: _PersistedState) -> dict[str, Any]:
@@ -180,11 +243,14 @@ def _state_from_dict(raw: Any) -> _PersistedState:
     if "policy" in raw and not isinstance(raw["policy"], dict):
         raise ValueError("Agent access policy must be a JSON object.")
     pol_raw = raw.get("policy", {})
+    rate_raw = pol_raw.get("rate_limit_per_minute", DEFAULT_RATE_LIMIT_PER_MINUTE)
+    if isinstance(rate_raw, bool) or not isinstance(rate_raw, int):
+        raise ValueError("Agent policy field 'rate_limit_per_minute' must be an integer.")
     policy = AgentAccessPolicy(
         public_agents_enabled=_require_bool(pol_raw, "public_agents_enabled", True),
         ai_training_allowed=_require_bool(pol_raw, "ai_training_allowed", False),
         delegated_agents_enabled=_require_bool(pol_raw, "delegated_agents_enabled", False),
-        rate_limit_per_minute=pol_raw.get("rate_limit_per_minute", DEFAULT_RATE_LIMIT_PER_MINUTE),
+        rate_limit_per_minute=rate_raw,
     ).clamped()
 
     if "tokens" in raw and not isinstance(raw["tokens"], list):
@@ -262,6 +328,7 @@ class AgentAccessStore:
         default_policy: AgentAccessPolicy | None = None,
     ) -> None:
         self._path = Path(state_path)
+        self._lock_path = self._path.with_name(f"{self._path.name}.lock")
         self._valid_scopes = frozenset(valid_scopes)
         self._lock = threading.Lock()
         self._rate_windows: dict[str, deque[int]] = {}
@@ -270,80 +337,138 @@ class AgentAccessStore:
         self._ping_count = 0
         self._last_ping_unix_ms: int | None = None
         self._audit_persist_failures = 0
-        self._last_stat: tuple[int, int] | None = None
-        self._state = self._load_initial(default_policy or AgentAccessPolicy())
+        self._last_raw_sha256: str | None = None
+        with _interprocess_lock(self._lock_path):
+            self._state = self._load_initial(default_policy or AgentAccessPolicy())
 
     @staticmethod
     def _mono_ms() -> int:
         return int(time.monotonic() * 1000)
 
-    def _stat_key(self) -> tuple[int, int] | None:
-        try:
-            st = self._path.stat()
-            return (st.st_mtime_ns, st.st_size)
-        except OSError:
-            return None
+    def _read_bytes_with_retry(self) -> bytes:
+        last_err: OSError | None = None
+        for attempt in range(10):
+            try:
+                return self._path.read_bytes()
+            except FileNotFoundError:
+                raise
+            except OSError as exc:
+                last_err = exc
+                time.sleep(0.01 * (attempt + 1))
+        assert last_err is not None
+        raise last_err
 
-    def _sync_from_disk_locked(self) -> None:
-        cur_stat = self._stat_key()
-        if cur_stat is None or cur_stat == self._last_stat:
+    def _quarantine_and_close_locked(self, exc: Exception) -> _PersistedState:
+        import secrets
+
+        stamp = f"{_now_ms()}.{secrets.token_hex(3)}"
+        backup = self._path.with_name(f"{self._path.name}.corrupt.{stamp}")
+        try:
+            # Copy corrupt file for forensics FIRST so that if writing the closed
+            # fallback fails (e.g. disk full), the corrupt file stays in place and
+            # subsequent restarts continue failing closed instead of reopening defaults.
+            shutil.copy2(self._path, backup)
+            LOGGER.warning("Backed up corrupt agent access sidecar to %s", backup)
+        except OSError as copy_exc:
+            LOGGER.warning(
+                "Failed to back up corrupt agent access sidecar %s -> %s: %s",
+                self._path,
+                backup,
+                copy_exc,
+            )
+        LOGGER.warning(
+            "Corrupt agent access state (%s) at %s; failing closed across restarts.",
+            exc,
+            self._path,
+        )
+        closed = _PersistedState(
+            policy=AgentAccessPolicy(
+                public_agents_enabled=False,
+                ai_training_allowed=False,
+                delegated_agents_enabled=False,
+                rate_limit_per_minute=DEFAULT_RATE_LIMIT_PER_MINUTE,
+            ),
+            tokens=[],
+            audit=[],
+        )
+        try:
+            _atomic_write_json(self._path, _state_to_dict(closed))
+            self._last_raw_sha256 = _sha256_hex(self._path.read_text(encoding="utf-8"))
+        except Exception as write_exc:
+            LOGGER.warning(
+                "Failed to persist closed fallback state to %s (corrupt file kept in place): %s",
+                self._path,
+                write_exc,
+            )
+            self._last_raw_sha256 = None
+        return closed
+
+    def _sync_from_disk_locked(self, *, fail_on_io: bool = False) -> None:
+        """Reload state from disk under self._lock + _interprocess_lock.
+
+        Never treats transient OSError/PermissionError or missing files as corruption.
+        """
+        try:
+            raw_bytes = self._read_bytes_with_retry()
+        except FileNotFoundError:
             return
-        self._state = self._load_initial(self._state.policy)
+        except OSError as exc:
+            LOGGER.warning("Transient error reading agent access sidecar %s: %s", self._path, exc)
+            if fail_on_io:
+                raise AgentStoreError(f"Failed to read agent access state: {exc}", kind="storage") from exc
+            return
+        digest = hashlib.sha256(raw_bytes).hexdigest()
+        if digest == self._last_raw_sha256:
+            return
+        try:
+            parsed = json.loads(raw_bytes.decode("utf-8"))
+            state = _state_from_dict(parsed)
+        except (UnicodeDecodeError, json.JSONDecodeError, ValueError, KeyError, TypeError) as exc:
+            self._state = self._quarantine_and_close_locked(exc)
+            return
+        self._state = state
+        self._last_raw_sha256 = digest
 
     def _load_initial(self, default_policy: AgentAccessPolicy) -> _PersistedState:
-        if not self._path.exists():
-            self._last_stat = None
-            return _PersistedState(policy=default_policy.clamped())
         try:
-            parsed = json.loads(self._path.read_text(encoding="utf-8"))
-            state = _state_from_dict(parsed)
-            self._last_stat = self._stat_key()
-            return state
-        except Exception as exc:
-            stamp = _now_ms()
-            backup = self._path.with_name(f"{self._path.name}.corrupt.{stamp}")
-            try:
-                # Copy corrupt file for forensics FIRST so that if writing the closed
-                # fallback fails (e.g. disk full), the corrupt file stays in place and
-                # subsequent restarts continue failing closed instead of reopening defaults.
-                shutil.copy2(self._path, backup)
-                LOGGER.warning("Backed up corrupt agent access sidecar to %s", backup)
-            except OSError as copy_exc:
-                LOGGER.warning(
-                    "Failed to back up corrupt agent access sidecar %s -> %s: %s",
-                    self._path,
-                    backup,
-                    copy_exc,
-                )
+            raw_bytes = self._read_bytes_with_retry()
+        except FileNotFoundError:
+            self._last_raw_sha256 = None
+            return _PersistedState(policy=default_policy.clamped())
+        except OSError as exc:
             LOGGER.warning(
-                "Corrupt agent access state (%s) at %s; failing closed across restarts.",
-                exc,
+                "Unable to read agent access sidecar %s on boot (%s); failing closed in memory without modifying file.",
                 self._path,
+                exc,
             )
-            closed = _PersistedState(
+            self._last_raw_sha256 = None
+            return _PersistedState(
                 policy=AgentAccessPolicy(
                     public_agents_enabled=False,
                     ai_training_allowed=False,
                     delegated_agents_enabled=False,
                     rate_limit_per_minute=DEFAULT_RATE_LIMIT_PER_MINUTE,
-                ),
-                tokens=[],
-                audit=[],
-            )
-            try:
-                _atomic_write_json(self._path, _state_to_dict(closed))
-                self._last_stat = self._stat_key()
-            except Exception as write_exc:
-                LOGGER.warning(
-                    "Failed to persist closed fallback state to %s (corrupt file kept in place): %s",
-                    self._path,
-                    write_exc,
                 )
-                self._last_stat = self._stat_key()
-            return closed
+            )
+        try:
+            parsed = json.loads(raw_bytes.decode("utf-8"))
+            state = _state_from_dict(parsed)
+            self._last_raw_sha256 = hashlib.sha256(raw_bytes).hexdigest()
+            return state
+        except (UnicodeDecodeError, json.JSONDecodeError, ValueError, KeyError, TypeError) as exc:
+            return self._quarantine_and_close_locked(exc)
+
+    def _persist_locked(self, nxt_state: _PersistedState, action: str) -> None:
+        raw_text = json.dumps(_state_to_dict(nxt_state), indent=2, sort_keys=True)
+        try:
+            _atomic_write_json(self._path, _state_to_dict(nxt_state))
+        except Exception as exc:
+            raise AgentStoreError(f"Failed to persist {action}: {exc}", kind="storage") from exc
+        self._state = nxt_state
+        self._last_raw_sha256 = _sha256_hex(raw_text)
 
     def policy(self) -> AgentAccessPolicy:
-        with self._lock:
+        with self._lock, _interprocess_lock(self._lock_path):
             self._sync_from_disk_locked()
             return self._state.policy
 
@@ -355,8 +480,8 @@ class AgentAccessStore:
         delegated_agents_enabled: bool | None = None,
         rate_limit_per_minute: int | None = None,
     ) -> AgentAccessPolicy:
-        with self._lock:
-            self._sync_from_disk_locked()
+        with self._lock, _interprocess_lock(self._lock_path):
+            self._sync_from_disk_locked(fail_on_io=True)
             cur = self._state.policy
             limit = cur.rate_limit_per_minute if rate_limit_per_minute is None else rate_limit_per_minute
             if isinstance(limit, bool) or not isinstance(limit, int) or not (1 <= limit <= MAX_RATE_LIMIT_PER_MINUTE):
@@ -375,16 +500,11 @@ class AgentAccessStore:
                 tokens=list(self._state.tokens),
                 audit=list(self._state.audit),
             )
-            try:
-                _atomic_write_json(self._path, _state_to_dict(nxt_state))
-            except Exception as exc:
-                raise AgentStoreError(f"Failed to persist policy: {exc}", kind="storage") from exc
-            self._state = nxt_state
-            self._last_stat = self._stat_key()
+            self._persist_locked(nxt_state, "policy")
             return nxt_policy
 
     def list_tokens(self) -> list[AgentTokenSummary]:
-        with self._lock:
+        with self._lock, _interprocess_lock(self._lock_path):
             self._sync_from_disk_locked()
             return [t.summary() for t in self._state.tokens]
 
@@ -443,8 +563,8 @@ class AgentAccessStore:
             revoked_at_unix_ms=None,
             created_by=created_by,
         )
-        with self._lock:
-            self._sync_from_disk_locked()
+        with self._lock, _interprocess_lock(self._lock_path):
+            self._sync_from_disk_locked(fail_on_io=True)
             active_count = sum(
                 1
                 for t in self._state.tokens
@@ -454,18 +574,13 @@ class AgentAccessStore:
                 raise AgentStoreError(f"Maximum of {MAX_ACTIVE_TOKENS} active agent tokens reached.", kind="validation")
             tokens = _prune_inactive_tokens([*self._state.tokens, stored], ts)
             nxt_state = _PersistedState(policy=self._state.policy, tokens=tokens, audit=list(self._state.audit))
-            try:
-                _atomic_write_json(self._path, _state_to_dict(nxt_state))
-            except Exception as exc:
-                raise AgentStoreError(f"Failed to persist token: {exc}", kind="storage") from exc
-            self._state = nxt_state
-            self._last_stat = self._stat_key()
+            self._persist_locked(nxt_state, "token")
             return stored.summary(), bearer
 
     def revoke_token(self, token_id: str, *, now_ms: int | None = None) -> AgentTokenSummary | None:
         ts = _now_ms() if now_ms is None else now_ms
-        with self._lock:
-            self._sync_from_disk_locked()
+        with self._lock, _interprocess_lock(self._lock_path):
+            self._sync_from_disk_locked(fail_on_io=True)
             idx = next((i for i, t in enumerate(self._state.tokens) if t.id == token_id), None)
             if idx is None:
                 return None
@@ -485,12 +600,7 @@ class AgentAccessStore:
                 tokens[idx] = cur
                 tokens = _prune_inactive_tokens(tokens, ts)
                 nxt_state = _PersistedState(policy=self._state.policy, tokens=tokens, audit=list(self._state.audit))
-                try:
-                    _atomic_write_json(self._path, _state_to_dict(nxt_state))
-                except Exception as exc:
-                    raise AgentStoreError(f"Failed to persist revocation: {exc}", kind="storage") from exc
-                self._state = nxt_state
-                self._last_stat = self._stat_key()
+                self._persist_locked(nxt_state, "revocation")
             return cur.summary()
 
     def _invalid_auth_failure(self, mono_ms: int, code: str, message: str) -> BearerAuthFailure:
@@ -518,7 +628,7 @@ class AgentAccessStore:
         """Verify Authorization: Bearer tl_agent_... without locking out valid tokens."""
         ts = _now_ms() if now_ms is None else now_ms
         mono_ts = self._mono_ms() if now_ms is None else now_ms
-        with self._lock:
+        with self._lock, _interprocess_lock(self._lock_path):
             self._sync_from_disk_locked()
             if not self._state.policy.delegated_agents_enabled:
                 return BearerAuthFailure(
@@ -572,7 +682,7 @@ class AgentAccessStore:
         """Return Retry-After seconds if rate-limited, else None."""
         mono_ts = self._mono_ms() if now_ms is None else now_ms
         cutoff = mono_ts - WINDOW_MS
-        with self._lock:
+        with self._lock, _interprocess_lock(self._lock_path):
             self._sync_from_disk_locked()
             limit = self._state.policy.rate_limit_per_minute
             stale = [k for k, dq in self._rate_windows.items() if not dq or dq[-1] <= cutoff]
@@ -629,21 +739,18 @@ class AgentAccessStore:
             outcome=_truncate(outcome, 64),
             status_code=status_code,
         )
-        with self._lock:
-            self._sync_from_disk_locked()
+        with self._lock, _interprocess_lock(self._lock_path):
+            self._sync_from_disk_locked(fail_on_io=False)
             audit = [*self._state.audit, entry][-MAX_AUDIT_ENTRIES:]
             nxt_state = _PersistedState(policy=self._state.policy, tokens=list(self._state.tokens), audit=audit)
             try:
-                _atomic_write_json(self._path, _state_to_dict(nxt_state))
-            except Exception as exc:
+                self._persist_locked(nxt_state, "audit")
+            except AgentStoreError as exc:
                 self._audit_persist_failures += 1
                 LOGGER.warning("Failed to persist agent audit entry to %s: %s", self._path, exc)
-            else:
-                self._state = nxt_state
-                self._last_stat = self._stat_key()
 
     def audit_snapshot(self) -> dict[str, Any]:
-        with self._lock:
+        with self._lock, _interprocess_lock(self._lock_path):
             self._sync_from_disk_locked()
             return {
                 "entries": [asdict(e) for e in reversed(self._state.audit)],
