@@ -98,18 +98,29 @@ def _strip_path_converters(pattern: str) -> str:
     return _PATH_CONVERTER_RE.sub(r"{\1}", pattern)
 
 
+def _windows_style_candidate(candidate: str) -> str:
+    """Lowercase and strip trailing dots/spaces per segment (Windows path normalization)."""
+    return "/".join(seg.lower().rstrip(" .") for seg in candidate.split("/"))
+
+
 def _public_path_candidates(path: str, root_path: str | None) -> list[str]:
+    candidates: list[str] = []
+    for raw in (path, _strip_root_prefix(path, root_path)):
+        if raw not in candidates:
+            candidates.append(raw)
     bases = [
         path.replace("\\", "/"),
         _normalize_path_preserve_segments(path),
         _normalize_path(path),
     ]
-    candidates: list[str] = []
     for base in bases:
         for cand in (base, _strip_root_prefix(base, root_path)):
             normalized = _normalize_route_pattern(cand)
             if normalized not in candidates:
                 candidates.append(normalized)
+            win = _windows_style_candidate(normalized)
+            if win not in candidates:
+                candidates.append(win)
     return candidates
 
 
@@ -128,8 +139,8 @@ def _compile_template_regex(template: str, allow_subpaths: bool) -> re.Pattern[s
     parts.append(re.escape(pat[last:]))
     body = "".join(parts)
     if allow_subpaths:
-        return re.compile("^" + body + "(?:/.*)?$")
-    return re.compile("^" + body + "$")
+        return re.compile("^" + body + "(?:/.*)?$", re.DOTALL)
+    return re.compile("^" + body + "$", re.DOTALL)
 
 
 def _is_denied_path(norm: str, denied_prefixes: Sequence[str]) -> bool:
@@ -187,18 +198,21 @@ def matches_public_path(
     templates); slash-ending prefix entries match the base path and subpaths.
     ``root_path`` prefixes are stripped so mounted apps and path-prefixed
     deployments cannot bypass the public policy switch. Denied prefixes are
-    checked only against the original request path (minus ``root_path``) so a
-    normalized candidate containing a private-looking segment cannot disable
-    enforcement for a raw path beginning with a public prefix (which downstream
-    static mounts may still serve). All decoded/normalized candidates are
-    checked for allowed public matches so encoded or semicolon-smuggled paths
-    handled differently by downstream static mounts cannot skip policy checks.
+    checked per candidate (raw, decoded, normalized, and Windows-normalized
+    forms) rather than short-circuiting the whole path, so a private-looking
+    prefix that normalizes to a public file (for example
+    ``/api/staff/../../public/file.txt``) still enforces the public OFF switch
+    and rate limit while genuinely private paths remain denied. Raw paths are
+    matched literally (without stripping whitespace or rewriting backslashes)
+    in addition to decoded/normalized candidates so odd characters inside
+    ``{param}`` routes cannot skip policy checks. Windows-style spellings
+    (case-insensitive segments with trailing dots/spaces) are also checked
+    fail-closed.
     """
-    original = _strip_root_prefix(path, root_path)
-    if _is_denied_path(_normalize_route_pattern(original), denied_prefixes):
-        return False
     candidates = _public_path_candidates(path, root_path)
     for candidate in candidates:
+        if _is_denied_path(candidate, denied_prefixes):
+            continue
         if _matches_allowed_path(candidate, allowed_exact, allowed_prefixes):
             return True
     return False

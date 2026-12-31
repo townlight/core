@@ -123,7 +123,13 @@ def _sanitize_label(value: Any, limit: int = 80) -> str:
 
 
 def _valid_rpc_id(value: Any) -> bool:
-    if value is None or isinstance(value, str):
+    if value is None:
+        return True
+    if isinstance(value, str):
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError:
+            return False
         return True
     if isinstance(value, bool):
         return False
@@ -223,7 +229,7 @@ def mount_agent_ready(
             raw_path = request.scope.get("path") or request.url.path
             root_path = request.scope.get("root_path") or ""
             app_path = strip_root_prefix(raw_path, root_path)
-            if app_path == "/api/v1/agent" or app_path.startswith("/api/v1/agent/") or app_path in PUBLIC_DISCOVERY_SELF_HANDLED:
+            if app_path in PUBLIC_DISCOVERY_SELF_HANDLED:
                 return await call_next(request)
             if matches_public_path(
                 raw_path,

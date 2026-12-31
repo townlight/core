@@ -811,6 +811,16 @@ def test_public_off_switch_matches_openapi_allowlist_including_templates_prefixe
     assert matches_public_path("/api/v1/public/%2e%2e%2fapi%2fstaff%2fx/../file.txt", **kw) is True
     assert matches_public_path("/core/api/v1/public/../agent/policy", root_path="/core", **kw) is True
     assert matches_public_path("/core/api/v1/agent/policy", root_path="/core", **kw) is False
+    # Denied prefixes are skipped per candidate, so a private-looking prefix that
+    # normalizes to a public path still enforces policy while private paths stay denied.
+    assert matches_public_path("/api/staff/../../api/v1/public/x", **kw) is True
+    assert matches_public_path("/api/v1/agent/../../../api/v1/public/x", **kw) is True
+    assert matches_public_path("/api/admin/%2e%2e/%2e%2e/api/v1/public/x", **kw) is True
+    assert matches_public_path("/api/staff/secret", **kw) is False
+    # Windows-style spellings are matched fail-closed.
+    assert matches_public_path("/API/V1/PUBLIC/x", **kw) is True
+    assert matches_public_path("/api/v1/public./x", **kw) is True
+    assert matches_public_path("/api/v1/public%20/x", **kw) is True
 
 
 def test_rate_limiter_does_not_reset_blocked_client_under_key_pressure() -> None:
@@ -978,6 +988,10 @@ def test_public_off_switch_blocks_semicolon_and_double_encoded_static_paths(tmp_
     static_dir = tmp_path / "static"
     static_dir.mkdir()
     (static_dir / "file.txt").write_text("public file\n", encoding="utf-8")
+    (static_dir / "budget.txt").write_text("public budget\n", encoding="utf-8")
+    root_dir = tmp_path / "root-static"
+    (root_dir / "public").mkdir(parents=True)
+    (root_dir / "public" / "budget.txt").write_text("public budget\n", encoding="utf-8")
 
     app = FastAPI(title="Static Bypass Module", version="1.0.0")
     store = AgentAccessStore(tmp_path / "agent-access.json", valid_scopes=("read",))
@@ -999,6 +1013,14 @@ def test_public_off_switch_blocks_semicolon_and_double_encoded_static_paths(tmp_
     def files(p: str) -> dict[str, Any]:
         return {"path": p}
 
+    @app.get("/m/{item_id}")
+    def item(item_id: str) -> dict[str, Any]:
+        return {"id": item_id}
+
+    @app.get("/w/1/{item_id}")
+    def w1(item_id: str) -> dict[str, Any]:
+        return {"id": item_id}
+
     mount_agent_ready(
         app,
         product_name="Static Bypass",
@@ -1006,8 +1028,18 @@ def test_public_off_switch_blocks_semicolon_and_double_encoded_static_paths(tmp_
         summary="Static path bypass regression test.",
         store=store,
         require_operator=require_operator,
-        public_routes=("/health", "/public/", "/api/v1/public/", "/files/{p:path}"),
+        public_routes=(
+            "/health",
+            "/public/",
+            "/api/v1/public/",
+            "/files/{p:path}",
+            "/m/{item_id}",
+            "/w/1/{item_id}",
+        ),
     )
+    # A root static mount catches unmatched paths and resolves ``..`` segments like a
+    # host app serving a built frontend at ``/``.
+    app.mount("/", StaticFiles(directory=str(root_dir)), name="root-static")
     client = TestClient(app)
     op = {"X-Operator": "clerk-1"}
 
@@ -1016,6 +1048,15 @@ def test_public_off_switch_blocks_semicolon_and_double_encoded_static_paths(tmp_
     server, thread, port = _start_uvicorn(app)
     try:
         assert _raw_get(port, "/public/file.txt")[0] == 200
+        assert _raw_get(port, "/public/budget.txt")[0] == 200
+        assert _raw_get(port, "/api/staff/../../public/budget.txt")[0] == 200
+        assert _raw_get(port, "/api/v1/agent/../../../public/budget.txt")[0] == 200
+        assert _raw_get(port, "/api/admin/%2e%2e/%2e%2e/public/budget.txt")[0] == 200
+        assert _raw_get(port, "/m/5")[0] == 200
+        assert _raw_get(port, "/m/a%5Cb")[0] == 200
+        assert _raw_get(port, "/m/%0A")[0] == 200
+        assert _raw_get(port, "/m/%20")[0] == 200
+        assert _raw_get(port, "/w/1/a%0Ab")[0] == 200
         assert client.put("/api/v1/agent/policy", headers=op, json={"public_agents_enabled": False}).status_code == 200
 
         bypass_paths = (
@@ -1029,6 +1070,17 @@ def test_public_off_switch_blocks_semicolon_and_double_encoded_static_paths(tmp_
             "/public/%252e%252e%252fapi%252fstaff%252fx/../file.txt",
             "/api/v1/public/files/%252e%252e%252f%252e%252e%252fagent%252fx/../file.txt",
             "/files/..;/health",
+            "/files/a%0Ab",
+            "/api/staff/../../public/budget.txt",
+            "/api/v1/agent/../../../public/budget.txt",
+            "/api/admin/%2e%2e/%2e%2e/public/budget.txt",
+            "/PUBLIC/budget.txt",
+            "/public./budget.txt",
+            "/public%20/budget.txt",
+            "/m/a%5Cb",
+            "/m/%0A",
+            "/m/%20",
+            "/w/1/a%0Ab",
         )
         for path in bypass_paths:
             status, _, body = _raw_get(port, path)
@@ -1040,9 +1092,9 @@ def test_public_off_switch_blocks_semicolon_and_double_encoded_static_paths(tmp_
         thread.join(timeout=5)
 
     kw = {
-        "allowed_exact": ("/health",),
+        "allowed_exact": ("/health", "/m/{item_id}", "/w/1/{item_id}"),
         "allowed_prefixes": ("/public/", "/api/v1/public/", "/files/{p:path}"),
-        "denied_prefixes": ("/api/staff", "/api/v1/agent"),
+        "denied_prefixes": ("/api/staff", "/api/admin", "/api/v1/agent"),
     }
     from townlight_core.agent_ready.openapi import matches_public_path
 
@@ -1060,6 +1112,10 @@ def test_public_rate_limit_cannot_be_bypassed_with_encoded_static_paths(tmp_path
     static_dir = tmp_path / "static"
     static_dir.mkdir()
     (static_dir / "file.txt").write_text("public file\n", encoding="utf-8")
+    (static_dir / "budget.txt").write_text("public budget\n", encoding="utf-8")
+    root_dir = tmp_path / "root-static"
+    (root_dir / "public").mkdir(parents=True)
+    (root_dir / "public" / "file.txt").write_text("public file\n", encoding="utf-8")
 
     app = FastAPI(title="Static Rate Limit Module", version="1.0.0")
     store = AgentAccessStore(
@@ -1084,6 +1140,10 @@ def test_public_rate_limit_cannot_be_bypassed_with_encoded_static_paths(tmp_path
     def files(p: str) -> dict[str, Any]:
         return {"path": p}
 
+    @app.get("/m/{item_id}")
+    def item(item_id: str) -> dict[str, Any]:
+        return {"id": item_id}
+
     mount_agent_ready(
         app,
         product_name="Static Rate Limit",
@@ -1091,8 +1151,9 @@ def test_public_rate_limit_cannot_be_bypassed_with_encoded_static_paths(tmp_path
         summary="Static path rate limit regression test.",
         store=store,
         require_operator=require_operator,
-        public_routes=("/health", "/public/", "/api/v1/public/", "/files/{p:path}"),
+        public_routes=("/health", "/public/", "/api/v1/public/", "/files/{p:path}", "/m/{item_id}"),
     )
+    app.mount("/", StaticFiles(directory=str(root_dir)), name="root-static")
     server, thread, port = _start_uvicorn(app)
     try:
         # First raw trick request is allowed while under the 1/minute limit.
@@ -1102,8 +1163,21 @@ def test_public_rate_limit_cannot_be_bypassed_with_encoded_static_paths(tmp_path
         assert status == 429
         assert int(headers["retry-after"]) >= 1
         assert json.loads(body)["error"]["code"] == "public_rate_limited"
-        # A different trick path is still rate limited.
-        assert _raw_get(port, "/files/..;/health")[0] == 429
+        # Private-looking prefixes that normalize to public files, Windows spellings,
+        # and odd characters in param routes are all still rate limited.
+        for path in (
+            "/files/..;/health",
+            "/api/staff/../../public/file.txt",
+            "/api/v1/agent/../../../public/file.txt",
+            "/api/admin/%2e%2e/%2e%2e/public/file.txt",
+            "/PUBLIC/file.txt",
+            "/public./file.txt",
+            "/public%20/file.txt",
+            "/m/a%5Cb",
+            "/m/%0A",
+            "/m/%20",
+        ):
+            assert _raw_get(port, path)[0] == 429, path
         # /health stays exempt.
         assert _raw_get(port, "/health")[0] == 200
     finally:
@@ -1180,6 +1254,16 @@ def test_mcp_malformed_jsonrpc_inputs_never_500(tmp_path: Path) -> None:
     body = resp.json()
     assert body["error"]["code"] == -32602
     assert body["error"]["message"] == "Unknown tool: ?"
+
+    # Lone surrogate in a JSON-RPC id must not crash JSONResponse encoding (500).
+    resp = client.post(
+        "/api/v1/agent/mcp",
+        headers={**auth, "Content-Type": "application/json"},
+        content=b'{"jsonrpc":"2.0","id":"\\ud800","method":"ping"}',
+    )
+    assert resp.status_code == 200
+    assert resp.json()["error"]["code"] == -32600
+    assert resp.json()["id"] is None
 
     # Deeply nested JSON-RPC id (container) must not be echoed into JSONResponse and 500.
     nested_id = b'{"jsonrpc":"2.0","id":' + b"[" * 2000 + b"]" * 2000 + b',"method":"ping"}'
