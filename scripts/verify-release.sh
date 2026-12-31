@@ -129,6 +129,50 @@ else
     fail "version mismatch - surfaces do not agree"
 fi
 
+MANIFEST_VER=$("${PYTHON_CMD[@]}" - <<'PY'
+import json
+from pathlib import Path
+p = Path("install-manifest.json")
+if not p.is_file():
+    print("")
+else:
+    try:
+        print(json.loads(p.read_text(encoding="utf-8")).get("version", ""))
+    except Exception:
+        print("")
+PY
+)
+MANIFEST_URLS_OK=$("${PYTHON_CMD[@]}" - <<'PY'
+import json
+from pathlib import Path
+p = Path("install-manifest.json")
+if not p.is_file():
+    print("missing")
+    raise SystemExit(0)
+data = json.loads(p.read_text(encoding="utf-8"))
+ver = data.get("version", "")
+plats = data.get("platforms") or []
+ok = bool(plats)
+for plat in plats:
+    dl = plat.get("download_url", "")
+    cs = plat.get("checksums_url", "")
+    if ver not in dl or ver not in cs or "releases/download/" not in dl or "releases/download/" not in cs:
+        ok = False
+print("ok" if ok else "invalid")
+PY
+)
+printf '      install-manifest.json   %s\n' "${MANIFEST_VER:-<missing>}"
+if [ -n "$PY_VER" ] && [ "$MANIFEST_VER" = "$PY_VER" ]; then
+    pass "install-manifest.json agrees on $PY_VER"
+else
+    fail "install-manifest.json version mismatch"
+fi
+if [ "$MANIFEST_URLS_OK" = "ok" ]; then
+    pass "install-manifest.json download and checksums URLs match version"
+else
+    fail "install-manifest.json download/checksums URLs invalid or missing"
+fi
+
 # --- 3b. release provenance fixtures ----------------------------------------
 info "3b. release provenance fixtures"
 if "${PYTHON_CMD[@]}" scripts/verify-release-provenance.py --fixtures-dir tests/fixtures/release_provenance; then

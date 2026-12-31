@@ -46,3 +46,14 @@ def test_package_metadata_marks_v1_as_provisional_recovery_line() -> None:
     assert "Development Status :: 4 - Beta" in pyproject["project"]["classifiers"]
     assert "Development Status :: 5 - Production/Stable" not in pyproject["project"]["classifiers"]
     assert "Development Status :: 2 - Pre-Alpha" not in pyproject["project"]["classifiers"]
+
+
+def test_install_manifest_matches_package_version() -> None:
+    import json
+
+    manifest = json.loads(Path("install-manifest.json").read_text(encoding="utf-8"))
+    pyproject = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+
+    assert manifest["schema_version"] == "1.0"
+    assert manifest["version"] == pyproject["project"]["version"] == "1.3.0.dev5"
+    assert manifest["agent_readiness_level"] == 1

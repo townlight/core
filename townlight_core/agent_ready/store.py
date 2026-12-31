@@ -97,7 +97,7 @@ class AgentAuditEntry:
     token_id: str | None
     token_name: str | None
     method: str
-    target: str
+    path_or_tool: str
     outcome: str
     status_code: int
 
@@ -290,7 +290,9 @@ def _state_from_dict(raw: Any) -> _PersistedState:
                 token_id=str(item["token_id"]) if item.get("token_id") is not None else None,
                 token_name=str(item["token_name"]) if item.get("token_name") is not None else None,
                 method=str(item["method"]),
-                target=str(item["target"]),
+                path_or_tool=str(
+                    item["path_or_tool"] if "path_or_tool" in item else item["target"]
+                ),
                 outcome=str(item["outcome"]),
                 status_code=int(item["status_code"]),
             )
@@ -727,18 +729,22 @@ class AgentAccessStore:
         token_id: str | None,
         token_name: str | None,
         method: str,
-        target: str,
         outcome: str,
         status_code: int,
+        path_or_tool: str | None = None,
+        target: str | None = None,
         now_ms: int | None = None,
     ) -> None:
+        resolved = path_or_tool if path_or_tool is not None else target
+        if resolved is None:
+            raise ValueError("record_audit requires path_or_tool (or legacy target).")
         ts = _now_ms() if now_ms is None else now_ms
         entry = AgentAuditEntry(
             timestamp_unix_ms=ts,
             token_id=token_id,
             token_name=token_name,
             method=method,
-            target=_truncate(target, 256),
+            path_or_tool=_truncate(resolved, 256),
             outcome=_truncate(outcome, 64),
             status_code=status_code,
         )

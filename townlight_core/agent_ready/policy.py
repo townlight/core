@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
-from collections.abc import Sequence
+import threading
+import time
+from collections import deque
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 LOGGER = logging.getLogger("townlight_core.agent_ready")
 
 DEFAULT_RATE_LIMIT_PER_MINUTE = 60
 MAX_RATE_LIMIT_PER_MINUTE = 600
+MAX_RATE_LIMIT_KEYS = 1024
 
 _TRUTHY = frozenset({"1", "true", "yes", "on"})
 _FALSY = frozenset({"0", "false", "no", "off"})
@@ -86,6 +91,53 @@ def load_policy_from_env(prefix: str = "TOWNLIGHT") -> AgentAccessPolicy:
     ).clamped()
 
 
+class SlidingWindowRateLimiter:
+    """Bounded in-memory per-client sliding-window rate limiter (monotonic clock)."""
+
+    def __init__(
+        self,
+        *,
+        limit_per_minute: int = DEFAULT_RATE_LIMIT_PER_MINUTE,
+        window_seconds: float = 60.0,
+        max_keys: int = MAX_RATE_LIMIT_KEYS,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._limit = max(1, limit_per_minute)
+        self._window = max(1.0, window_seconds)
+        self._max_keys = max(1, max_keys)
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._buckets: dict[str, deque[float]] = {}
+
+    def check(self, key: str, *, limit_per_minute: int | None = None) -> tuple[bool, int]:
+        """Return ``(allowed, retry_after_seconds)`` for ``key``."""
+        now = self._clock()
+        cutoff = now - self._window
+        limit = self._limit
+        if limit_per_minute is not None and not isinstance(limit_per_minute, bool) and isinstance(limit_per_minute, int):
+            if 1 <= limit_per_minute <= MAX_RATE_LIMIT_PER_MINUTE:
+                limit = limit_per_minute
+        with self._lock:
+            if key not in self._buckets and len(self._buckets) >= self._max_keys:
+                self._evict_stale(cutoff)
+                if len(self._buckets) >= self._max_keys:
+                    oldest = next(iter(self._buckets))
+                    del self._buckets[oldest]
+            bucket = self._buckets.setdefault(key, deque())
+            while bucket and bucket[0] <= cutoff:
+                bucket.popleft()
+            if len(bucket) >= limit:
+                retry_after = max(1, math.ceil(self._window - (now - bucket[0])))
+                return False, retry_after
+            bucket.append(now)
+            return True, 0
+
+    def _evict_stale(self, cutoff: float) -> None:
+        stale = [k for k, dq in self._buckets.items() if not dq or dq[-1] <= cutoff]
+        for k in stale:
+            del self._buckets[k]
+
+
 def render_content_signal(policy: AgentAccessPolicy) -> str:
     """Return Content-Signal directive values matching the active policy."""
     search_val = "yes" if policy.public_agents_enabled else "no"
@@ -139,6 +191,7 @@ def render_llms_txt(
     ),
     docs_url: str | None = None,
     repository_url: str | None = None,
+    policy: AgentAccessPolicy | None = None,
 ) -> str:
     """Render plain Markdown /llms.txt describing public and operator surfaces."""
     lines = [
@@ -148,11 +201,22 @@ def render_llms_txt(
         "",
         f"Version: {version}",
         "Standard: ForkCommons Agent-Ready Standard v1.0",
-        "",
-        "## Public Read-Only & Discovery",
-        f"- OpenAPI (public routes only): `{openapi_path}`",
-        "- Crawler policy: `/robots.txt`",
     ]
+    if policy is not None:
+        lines.extend(
+            [
+                f"- Public agent read access (ai-input): {'on' if policy.public_agents_enabled else 'off'}",
+                f"- AI model training crawlers (ai-train): {'on' if policy.ai_training_allowed else 'off'}",
+            ]
+        )
+    lines.extend(
+        [
+            "",
+            "## Public Read-Only & Discovery",
+            f"- OpenAPI (public routes only): `{openapi_path}`",
+            "- Crawler policy: `/robots.txt`",
+        ]
+    )
     for route in public_routes:
         lines.append(f"- `{route}`")
     if mcp_path:

@@ -29,10 +29,15 @@ def test_release_workflow_uploads_explicit_downloaded_asset_files() -> None:
     publish_script = workflow["jobs"]["publish-release"]["steps"][0]["run"]
 
     assert release_tag["required"] is True
-    assert release_tag["default"] == "v1.3.0.dev2"
+    assert release_tag["default"] == "v1.3.0.dev5"
     assert "v*" in tag_triggers
     assert "townlight_core-*-freeze" in tag_triggers
     assert workflow["jobs"]["cleanroom-rehearsal"]["if"] == "github.event_name == 'workflow_dispatch'"
+    cleanroom_install_script = workflow["jobs"]["cleanroom-rehearsal"]["steps"][3]["run"]
+    assert "https://github.com/${{ github.repository }}/releases/download/${TAG}/townlight_core-${VERSION}-py3-none-any.whl" in cleanroom_install_script
+    assert "Townlight/townlight_core" not in cleanroom_install_script
+    assert r"\`\`\`bash" in create_release_script
+    assert r"\`\`\`" in create_release_script
     assert release_cleanroom["needs"] == ["create-draft-release"]
     assert workflow["jobs"]["publish-release"]["needs"] == ["release-cleanroom-rehearsal"]
     assert download_step["uses"] == "actions/download-artifact@v8"
@@ -75,6 +80,8 @@ def test_release_gate_prefers_native_unix_python_before_windows_launcher() -> No
     python_exe_index = script.index("command -v python.exe")
 
     assert python3_index < python_exe_index
+    assert "install-manifest.json" in script
+    assert "releases/download/" in script
 
 
 def test_co9_audit_report_has_post_publication_status() -> None:

@@ -276,7 +276,7 @@ def test_tokens_scopes_non_lockout_throttle_ping_and_human_only_gate(tmp_path: P
     for i in range(260):
         assert client.post("/api/v1/agent/mcp", headers=agent_h, json={"jsonrpc": "2.0", "id": i, "method": "ping"}).status_code == 200
     audit = client.get("/api/v1/agent/audit", headers=op).json()
-    targets = [e["target"] for e in audit["entries"]]
+    targets = [e["path_or_tool"] for e in audit["entries"]]
     assert "mcp:tool:module_health" in targets
     assert "mcp:tool:boom_tool" in targets
     assert any(t == "mcp:invalid_json" or "invalid" in t for t in targets)
@@ -396,7 +396,7 @@ def test_record_audit_transient_read_error_does_not_wipe_or_resurrect(
         token_id=tok_a.id,
         token_name="orig",
         method="POST",
-        target="mcp:tool:test",
+        path_or_tool="mcp:tool:test",
         outcome="ok",
         status_code=200,
     )
@@ -446,8 +446,204 @@ def test_non_json_tool_result_audited_as_tool_error(tmp_path: Path) -> None:
     assert r.status_code == 200
     assert r.json()["result"]["isError"] is True
     audit = c.get("/api/v1/agent/audit", headers=op).json()
-    entry = next(e for e in audit["entries"] if e["target"] == "mcp:tool:bad_json_tool")
+    entry = next(e for e in audit["entries"] if e["path_or_tool"] == "mcp:tool:bad_json_tool")
     assert entry["outcome"] == "tool_error"
+
+
+def test_public_agents_off_blocks_discovery_and_public_routes_but_keeps_health_and_operator(
+    tmp_path: Path,
+) -> None:
+    app, _ = _make_app(tmp_path)
+    client = TestClient(app)
+    op = {"X-Operator": "clerk-1"}
+
+    assert client.get("/llms.txt").status_code == 200
+    assert client.get("/api/v1/public/openapi.json").status_code == 200
+    assert client.get("/api/v1/public/catalog").status_code == 200
+    assert client.get("/health").status_code == 200
+
+    off = client.put("/api/v1/agent/policy", headers=op, json={"public_agents_enabled": False})
+    assert off.status_code == 200
+
+    robots = client.get("/robots.txt")
+    assert robots.status_code == 200
+    assert "Disallow: /" in robots.text
+    assert "Content-Signal: search=no, ai-input=no, ai-train=no" in robots.text
+
+    llms_off = client.get("/llms.txt")
+    assert llms_off.status_code == 403
+    assert llms_off.json()["error"]["code"] == "public_agents_disabled"
+    openapi_off = client.get("/api/v1/public/openapi.json")
+    assert openapi_off.status_code == 403
+    assert openapi_off.json()["error"]["code"] == "public_agents_disabled"
+    public_off = client.get("/api/v1/public/catalog")
+    assert public_off.status_code == 403
+    assert public_off.json()["error"]["code"] == "public_agents_disabled"
+
+    # Health stays available and operator controls keep working while public agents are off.
+    assert client.get("/health").status_code == 200
+    assert client.get("/api/v1/agent/policy", headers=op).json()["public_agents_enabled"] is False
+
+    on = client.put("/api/v1/agent/policy", headers=op, json={"public_agents_enabled": True})
+    assert on.status_code == 200
+    assert client.get("/llms.txt").status_code == 200
+    assert client.get("/api/v1/public/catalog").status_code == 200
+
+
+def test_custom_public_routes_openapi_and_public_rate_limit(tmp_path: Path) -> None:
+    app = FastAPI(title="Custom Routes Module", version="1.0.0")
+    store = AgentAccessStore(tmp_path / "agent-access.json", valid_scopes=("read",))
+
+    def require_operator(x_operator: str | None = Header(default=None)) -> str:
+        if x_operator != "clerk-1":
+            raise HTTPException(status_code=401, detail="Operator session required.")
+        return x_operator
+
+    @app.get("/health")
+    def health() -> dict[str, Any]:
+        return {"ok": True}
+
+    @app.get("/public/meetings")
+    def public_meetings() -> dict[str, Any]:
+        return {"meetings": []}
+
+    @app.get("/public/meetings/{record_id}")
+    def public_meeting(record_id: str) -> dict[str, Any]:
+        return {"id": record_id}
+
+    @app.get("/api/v1/townlight_code/search")
+    def code_search() -> dict[str, Any]:
+        return {"results": []}
+
+    @app.get("/api/v1/townlight_code/staff/secret")
+    def code_staff() -> dict[str, Any]:
+        return {"secret": True}
+
+    @app.get("/feeds/agenda")
+    def agenda_feed() -> dict[str, Any]:
+        return {"items": []}
+
+    mount_agent_ready(
+        app,
+        product_name="Custom Module",
+        version="1.0.0",
+        summary="Custom public routes test.",
+        store=store,
+        require_operator=require_operator,
+        public_routes=(
+            "/health",
+            "/public/meetings/",
+            "/api/v1/townlight_code/search",
+            "/feeds/agenda",
+        ),
+    )
+    client = TestClient(app)
+    op = {"X-Operator": "clerk-1"}
+
+    # Public rate limit applies to public_routes and discovery endpoints; /health stays exempt.
+    assert client.put("/api/v1/agent/policy", headers=op, json={"rate_limit_per_minute": 3}).status_code == 200
+    spec = client.get("/api/v1/public/openapi.json").json()
+    paths = spec["paths"]
+    assert "/health" in paths
+    assert "/public/meetings" in paths
+    assert "/public/meetings/{record_id}" in paths
+    assert "/api/v1/townlight_code/search" in paths
+    assert "/feeds/agenda" in paths
+    assert "/api/v1/townlight_code/staff/secret" not in paths
+
+    assert client.get("/api/v1/public/openapi.json").status_code == 200
+    assert client.get("/api/v1/public/openapi.json").status_code == 200
+    limited = client.get("/api/v1/public/openapi.json")
+    assert limited.status_code == 429
+    assert "retry-after" in limited.headers
+    assert limited.json()["error"]["code"] == "public_rate_limited"
+    assert client.get("/feeds/agenda").status_code == 429
+    assert client.get("/health").status_code == 200
+
+
+def test_mcp_rate_limited_and_notifications_audited_with_path_or_tool(tmp_path: Path) -> None:
+    app, _ = _make_app(tmp_path)
+    client = TestClient(app)
+    op = {"X-Operator": "clerk-1"}
+
+    assert (
+        client.put(
+            "/api/v1/agent/policy",
+            headers=op,
+            json={"delegated_agents_enabled": True, "rate_limit_per_minute": 2},
+        ).status_code
+        == 200
+    )
+    created = client.post(
+        "/api/v1/agent/tokens",
+        headers=op,
+        json={"name": "notifier", "scopes": ["read"]},
+    )
+    assert created.status_code == 201
+    bearer = created.json()["bearer_token"]
+    agent_h = {"Authorization": f"Bearer {bearer}"}
+
+    note = client.post(
+        "/api/v1/agent/mcp",
+        headers=agent_h,
+        json={"jsonrpc": "2.0", "method": "notifications/initialized"},
+    )
+    assert note.status_code == 202
+    assert (
+        client.post(
+            "/api/v1/agent/mcp",
+            headers=agent_h,
+            json={"jsonrpc": "2.0", "id": 1, "method": "ping"},
+        ).status_code
+        == 200
+    )
+    limited = client.post(
+        "/api/v1/agent/mcp",
+        headers=agent_h,
+        json={"jsonrpc": "2.0", "id": 2, "method": "ping"},
+    )
+    assert limited.status_code == 429
+    assert "retry-after" in limited.headers
+    assert limited.json()["error"]["code"] == "agent_rate_limited"
+
+    audit = client.get("/api/v1/agent/audit", headers=op).json()
+    entries = audit["entries"]
+    note_entry = next(e for e in entries if e["path_or_tool"] == "mcp:notifications/initialized")
+    assert note_entry["status_code"] == 202
+    assert note_entry["outcome"] == "ok"
+    limited_entry = next(e for e in entries if e["path_or_tool"] == "mcp:rate_limited")
+    assert limited_entry["status_code"] == 429
+    assert limited_entry["outcome"] == "rate_limited"
+
+
+def test_legacy_sidecar_target_field_is_still_read(tmp_path: Path) -> None:
+    sidecar = tmp_path / "agent-access.json"
+    legacy = {
+        "schema_version": 1,
+        "policy": {
+            "public_agents_enabled": True,
+            "ai_training_allowed": False,
+            "delegated_agents_enabled": True,
+            "rate_limit_per_minute": 60,
+        },
+        "tokens": [],
+        "audit": [
+            {
+                "timestamp_unix_ms": 1700000000000,
+                "token_id": "t-legacy",
+                "token_name": "legacy-agent",
+                "method": "POST",
+                "target": "mcp:tool:legacy_read",
+                "outcome": "ok",
+                "status_code": 200,
+            }
+        ],
+    }
+    sidecar.write_text(json.dumps(legacy), encoding="utf-8")
+    store = AgentAccessStore(sidecar, valid_scopes=("read",))
+    snapshot = store.audit_snapshot()
+    assert snapshot["entries"][0]["path_or_tool"] == "mcp:tool:legacy_read"
+    assert "target" not in snapshot["entries"][0]
 
 
 def test_windows_socket_reuse_50_loops(tmp_path: Path) -> None:

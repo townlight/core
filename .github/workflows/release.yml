@@ -10,7 +10,7 @@ on:
       release_tag:
         description: "Published release tag to rehearse from cold caches"
         required: true
-        default: "v1.3.0.dev2"
+        default: "v1.3.0.dev5"
 
 permissions:
   contents: write
@@ -55,7 +55,7 @@ jobs:
         run: |
           TAG="${{ inputs.release_tag }}"
           VERSION="${TAG#v}"
-          WHEEL_URL="https://github.com/Townlight/townlight_core/releases/download/${TAG}/townlight_core-${VERSION}-py3-none-any.whl"
+          WHEEL_URL="https://github.com/${{ github.repository }}/releases/download/${TAG}/townlight_core-${VERSION}-py3-none-any.whl"
           echo "Cleanroom wheel URL: ${WHEEL_URL}"
           python -m venv .cleanroom-venv
           . .cleanroom-venv/bin/activate
@@ -239,7 +239,7 @@ jobs:
           - Historical CO-9 closeout report: https://github.com/${REPO}/blob/${GITHUB_SHA}/docs/ops/co-9-civiccore-v1-closeout.md
           - Verify with:
 
-          ```bash
+          \`\`\`bash
           cosign verify-blob release-attestation.json \
             --bundle release-attestation.json.bundle \
             --certificate-identity "https://github.com/${REPO}/.github/workflows/release.yml@refs/tags/${TAG}" \
@@ -252,7 +252,7 @@ jobs:
             --attestation release-attestation.json \
             --bundle release-attestation.json.bundle \
             --artifacts-dir .
-          ```
+          \`\`\`
           EOF
           gh release create "${{ github.ref_name }}" \
             --draft \

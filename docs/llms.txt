@@ -1,18 +1,19 @@
 # Townlight Core
 
-> Shared municipal platform package providing accounts, audit trail, ingestion, local runtime contracts, and the reusable `townlight_core.agent_ready` Level 0-3 module for Townlight applications.
+> Shared municipal platform package providing accounts, audit trail, ingestion, local runtime contracts, and the reusable `townlight_core.agent_ready` Level 0-3 building blocks for Townlight applications.
 
-Published release: `v1.3.0.dev5` (`agent_readiness_level: 3`), shipping the reusable `townlight_core.agent_ready` library for FastAPI modules.
+Current release: `v1.3.0.dev5` (`agent_readiness_level: 1` in `install-manifest.json`; ships reusable Level 0-3 building blocks for FastAPI modules, while host modules supply `/health`, operator UI, and CLI).
 
 ## Public & Discovery Endpoints (Provided via `mount_agent_ready`)
-- `/robots.txt` — emits `Content-Signal` (`search=yes, ai-input=yes, ai-train=no` by default) with `Allow` ahead of `Disallow`.
-- `/llms.txt` — machine-readable summary of public and operator routes.
-- `/api/v1/public/openapi.json` — filtered OpenAPI schema containing public/health routes only (zero staff/admin/agent routes).
-- `/health` — deterministic health check provided by each host module.
+- `/robots.txt` — emits `Content-Signal` (`search=yes, ai-input=yes, ai-train=no` by default) with `Allow` ahead of `Disallow`; emits `Disallow: /` when public agents are off.
+- `/llms.txt` — machine-readable summary of public and operator routes; returns `403 public_agents_disabled` when public agents are off.
+- `/api/v1/public/openapi.json` — filtered OpenAPI schema containing public/health routes plus configured `public_routes` only (zero staff/admin/agent routes); returns `403 public_agents_disabled` when public agents are off.
+- `/health` — deterministic health check provided by each host module (stays available when public agents are off).
+- Public discovery endpoints and configured `public_routes` share a per-client sliding-window rate limit (`429 public_rate_limited` with `Retry-After`).
 
 ## Delegated Agent Access (Shared Library — Host Module Supplies UI)
 - `townlight_core.agent_ready` is a reusable single-process backend library; no standalone UI or CLI ships in `townlight/core`. Host Townlight modules mount `mount_agent_ready(...)`, provide `/health`, and supply operator web UI controls.
-- `POST /api/v1/agent/mcp` — scoped Bearer token (`tl_agent_<id>.<secret>`) JSON-RPC MCP endpoint.
+- `POST /api/v1/agent/mcp` — scoped Bearer token (`tl_agent_<id>.<secret>`) JSON-RPC MCP endpoint. Audit entries use `path_or_tool` (including `mcp:rate_limited` and `mcp:notifications/*`).
 - Operator controls (human session only; Bearer tokens refused with `403`): `/api/v1/agent/policy`, `/api/v1/agent/tokens`, `DELETE /api/v1/agent/tokens/{id}`, `/api/v1/agent/audit`.
 
 ## Install

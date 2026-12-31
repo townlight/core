@@ -11,8 +11,16 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, StrictInt
 
-from townlight_core.agent_ready.openapi import build_public_openapi
-from townlight_core.agent_ready.policy import render_llms_txt, render_robots_txt
+from townlight_core.agent_ready.openapi import (
+    DEFAULT_PRIVATE_PREFIXES,
+    DEFAULT_PUBLIC_PREFIXES,
+    build_public_openapi,
+)
+from townlight_core.agent_ready.policy import (
+    SlidingWindowRateLimiter,
+    render_llms_txt,
+    render_robots_txt,
+)
 from townlight_core.agent_ready.store import (
     AgentAccessStore,
     AgentStoreError,
@@ -20,6 +28,16 @@ from townlight_core.agent_ready.store import (
 )
 
 MCP_PROTOCOL_VERSION = "2025-06-18"
+DEFAULT_OPENAPI_EXACT = ("/health", "/healthz", "/robots.txt", "/llms.txt")
+PUBLIC_DISCOVERY_SELF_HANDLED = frozenset(
+    {
+        "/robots.txt",
+        "/llms.txt",
+        "/api/v1/public/openapi.json",
+        "/health",
+        "/healthz",
+    }
+)
 
 
 class HumanOnlyAccessError(HTTPException):
@@ -36,6 +54,38 @@ def assert_human_only_route(request: Request) -> None:
         token_part = raw[7:].strip()
         if token_part.lower().startswith("tl_agent_"):
             raise HumanOnlyAccessError()
+
+
+def assert_public_agents_enabled(store: AgentAccessStore) -> None:
+    """Raise 403 when the operator has disabled public live-agent access."""
+    if not store.policy().public_agents_enabled:
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "error": {
+                    "code": "public_agents_disabled",
+                    "message": "Public agent access is disabled by the operator.",
+                }
+            },
+        )
+
+
+def _public_agents_disabled_response() -> JSONResponse:
+    return JSONResponse(
+        status_code=403,
+        content={
+            "error": {
+                "code": "public_agents_disabled",
+                "message": "Public agent access is disabled by the operator.",
+            }
+        },
+    )
+
+
+def _client_key(request: Request) -> str:
+    if request.client and request.client.host:
+        return request.client.host
+    return "unknown"
 
 
 class _PolicyPatchBody(BaseModel):
@@ -76,14 +126,71 @@ def mount_agent_ready(
     sitemap_url: str | None = None,
     docs_url: str | None = None,
     repository_url: str | None = None,
+    enforce_public_policy: bool = True,
+    public_rate_limit: bool = True,
+    openapi_allowed_exact: Sequence[str] | None = None,
+    openapi_allowed_prefixes: Sequence[str] | None = None,
+    openapi_denied_prefixes: Sequence[str] | None = None,
 ) -> None:
     """Mount Level 0-3 Agent-Ready endpoints onto a FastAPI app.
 
     ``require_operator`` must be a FastAPI dependency that authenticates a human
     operator/admin session (and enforces CSRF on state-changing routes).
     ``mcp_tools`` maps ``tool_name -> (required_scope, description, handler)``.
+    ``public_routes`` drives both ``/llms.txt`` and the filtered public OpenAPI
+    allowlist, and is also protected by the operator's public-agent policy and
+    polite per-client rate limit by default.
     """
     tools = mcp_tools or {}
+    public_routes_tuple = tuple(public_routes)
+    public_limiter = SlidingWindowRateLimiter()
+
+    def _public_rate_limit_response(request: Request, policy_limit: int) -> JSONResponse | None:
+        if not public_rate_limit:
+            return None
+        allowed, retry_after = public_limiter.check(
+            _client_key(request),
+            limit_per_minute=policy_limit,
+        )
+        if allowed:
+            return None
+        return JSONResponse(
+            status_code=429,
+            content={
+                "error": {
+                    "code": "public_rate_limited",
+                    "message": "Too many public agent requests. Please slow down.",
+                }
+            },
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    def _matches_public_route(path: str) -> bool:
+        if path.startswith("/api/v1/public/"):
+            return True
+        for route in public_routes_tuple:
+            trimmed = route.rstrip("/")
+            if not trimmed:
+                continue
+            if path == trimmed or path.startswith(trimmed + "/"):
+                return True
+        return False
+
+    if enforce_public_policy or public_rate_limit:
+
+        @app.middleware("http")
+        async def _agent_public_policy_middleware(request: Request, call_next: Any) -> Any:
+            path = request.url.path
+            if path.startswith("/api/v1/agent/") or path in PUBLIC_DISCOVERY_SELF_HANDLED:
+                return await call_next(request)
+            if _matches_public_route(path):
+                policy = store.policy()
+                if enforce_public_policy and not policy.public_agents_enabled:
+                    return _public_agents_disabled_response()
+                limited = _public_rate_limit_response(request, policy.rate_limit_per_minute)
+                if limited is not None:
+                    return limited
+            return await call_next(request)
 
     @app.get("/robots.txt", include_in_schema=False)
     def _robots() -> PlainTextResponse:
@@ -97,22 +204,70 @@ def mount_agent_ready(
         )
 
     @app.get("/llms.txt", include_in_schema=False)
-    def _llms() -> PlainTextResponse:
+    def _llms(request: Request) -> Response:
+        policy = store.policy()
+        if not policy.public_agents_enabled:
+            return _public_agents_disabled_response()
+        limited = _public_rate_limit_response(request, policy.rate_limit_per_minute)
+        if limited is not None:
+            return limited
         return PlainTextResponse(
             render_llms_txt(
                 product_name=product_name,
                 version=version,
                 summary=summary,
-                public_routes=public_routes,
+                public_routes=public_routes_tuple,
                 docs_url=docs_url,
                 repository_url=repository_url,
+                policy=policy,
             )
         )
 
     @app.get("/api/v1/public/openapi.json", include_in_schema=False)
-    def _public_openapi() -> JSONResponse:
+    def _public_openapi(request: Request) -> Response:
+        policy = store.policy()
+        if not policy.public_agents_enabled:
+            return _public_agents_disabled_response()
+        limited = _public_rate_limit_response(request, policy.rate_limit_per_minute)
+        if limited is not None:
+            return limited
+        exact_routes = [p for p in public_routes_tuple if not p.endswith("/")]
+        prefix_routes = [p for p in public_routes_tuple if p.endswith("/")]
+        allowed_exact = tuple(
+            dict.fromkeys(
+                [
+                    *DEFAULT_OPENAPI_EXACT,
+                    *exact_routes,
+                    *(openapi_allowed_exact or ()),
+                ]
+            )
+        )
+        allowed_prefixes = tuple(
+            dict.fromkeys(
+                [
+                    *DEFAULT_PUBLIC_PREFIXES,
+                    *prefix_routes,
+                    *(openapi_allowed_prefixes or ()),
+                ]
+            )
+        )
+        denied_prefixes = tuple(
+            dict.fromkeys(
+                [
+                    *DEFAULT_PRIVATE_PREFIXES,
+                    *(openapi_denied_prefixes or ()),
+                ]
+            )
+        )
         return JSONResponse(
-            build_public_openapi(app, title=f"{product_name} Public API", version=version)
+            build_public_openapi(
+                app,
+                title=f"{product_name} Public API",
+                version=version,
+                allowed_exact=allowed_exact,
+                allowed_prefixes=allowed_prefixes,
+                denied_prefixes=denied_prefixes,
+            )
         )
 
     @app.get(
@@ -230,6 +385,14 @@ def mount_agent_ready(
         retry_after = store.check_rate_limit(auth_result.token_id)
         if retry_after is not None:
             store.record_rejected("agent_rate_limited")
+            store.record_audit(
+                token_id=auth_result.token_id,
+                token_name=auth_result.token_name,
+                method="POST",
+                path_or_tool="mcp:rate_limited",
+                outcome="rate_limited",
+                status_code=429,
+            )
             return JSONResponse(
                 status_code=429,
                 content={"error": {"code": "agent_rate_limited", "message": "Agent token rate limit exceeded."}},
@@ -243,7 +406,7 @@ def mount_agent_ready(
                 token_id=auth_result.token_id,
                 token_name=auth_result.token_name,
                 method="POST",
-                target="mcp:invalid_json",
+                path_or_tool="mcp:invalid_json",
                 outcome="parse_error",
                 status_code=400,
             )
@@ -253,7 +416,7 @@ def mount_agent_ready(
                 token_id=auth_result.token_id,
                 token_name=auth_result.token_name,
                 method="POST",
-                target="mcp:invalid_request",
+                path_or_tool="mcp:invalid_request",
                 outcome="invalid_request",
                 status_code=200,
             )
@@ -266,13 +429,21 @@ def mount_agent_ready(
         has_id = "id" in payload
         rpc_id = payload.get("id")
         if isinstance(method, str) and method.startswith("notifications/") and not has_id:
+            store.record_audit(
+                token_id=auth_result.token_id,
+                token_name=auth_result.token_name,
+                method="POST",
+                path_or_tool=f"mcp:{method}",
+                outcome="ok",
+                status_code=202,
+            )
             return Response(status_code=202)
         if method == "initialize":
             store.record_audit(
                 token_id=auth_result.token_id,
                 token_name=auth_result.token_name,
                 method="POST",
-                target="mcp:initialize",
+                path_or_tool="mcp:initialize",
                 outcome="ok",
                 status_code=200,
             )
@@ -295,7 +466,7 @@ def mount_agent_ready(
                 token_id=auth_result.token_id,
                 token_name=auth_result.token_name,
                 method="POST",
-                target="mcp:tools/list",
+                path_or_tool="mcp:tools/list",
                 outcome="ok",
                 status_code=200,
             )
@@ -324,7 +495,7 @@ def mount_agent_ready(
                     token_id=auth_result.token_id,
                     token_name=auth_result.token_name,
                     method="POST",
-                    target=f"mcp:tool:{tool_name}",
+                    path_or_tool=f"mcp:tool:{tool_name}",
                     outcome="unknown_tool",
                     status_code=200,
                 )
@@ -335,7 +506,7 @@ def mount_agent_ready(
                     token_id=auth_result.token_id,
                     token_name=auth_result.token_name,
                     method="POST",
-                    target=f"mcp:tool:{tool_name}",
+                    path_or_tool=f"mcp:tool:{tool_name}",
                     outcome="forbidden_scope",
                     status_code=200,
                 )
@@ -357,7 +528,7 @@ def mount_agent_ready(
                     token_id=auth_result.token_id,
                     token_name=auth_result.token_name,
                     method="POST",
-                    target=f"mcp:tool:{tool_name}",
+                    path_or_tool=f"mcp:tool:{tool_name}",
                     outcome="tool_error",
                     status_code=200,
                 )
@@ -375,7 +546,7 @@ def mount_agent_ready(
                 token_id=auth_result.token_id,
                 token_name=auth_result.token_name,
                 method="POST",
-                target=f"mcp:tool:{tool_name}",
+                path_or_tool=f"mcp:tool:{tool_name}",
                 outcome="ok",
                 status_code=200,
             )
@@ -393,7 +564,7 @@ def mount_agent_ready(
             token_id=auth_result.token_id,
             token_name=auth_result.token_name,
             method="POST",
-            target=f"mcp:{method}",
+            path_or_tool=f"mcp:{method}",
             outcome="method_not_found",
             status_code=200,
         )
