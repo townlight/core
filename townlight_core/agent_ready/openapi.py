@@ -107,6 +107,33 @@ def _windows_style_candidate(candidate: str) -> str:
     return _normalize_route_pattern(posixpath.normpath(joined))
 
 
+def _leaves_static_root(path: str) -> bool:
+    """Return True when a path escapes a root-mounted static directory.
+
+    Starlette resolves ``../<site-folder>/public/...`` back into the static
+    directory when the app mounts files at ``/``. Treating any escaping path as
+    fail-closed public ensures the OFF switch and rate limit still apply.
+    """
+    decoded = path
+    for _ in range(32):
+        nxt = urllib.parse.unquote(decoded)
+        if nxt == decoded:
+            break
+        decoded = nxt
+    for candidate in (path, decoded):
+        # ASGI paths are relative to the mounted static directory once the
+        # leading slash is removed, so evaluate them as relative paths.
+        rel = candidate.lstrip("/")
+        parts = rel.split("/")
+        posix_rel = posixpath.normpath(posixpath.join(*parts))
+        if posix_rel == ".." or posix_rel.startswith("../"):
+            return True
+        drive, nt_rel = ntpath.splitdrive(ntpath.normpath(ntpath.join(*parts)))
+        if nt_rel == ".." or nt_rel.startswith("..\\") or (drive and nt_rel.startswith("\\")):
+            return True
+    return False
+
+
 def _public_path_candidates(path: str, root_path: str | None) -> list[str]:
     candidates: list[str] = []
     for raw in (path, _strip_root_prefix(path, root_path)):
@@ -230,6 +257,8 @@ def matches_public_path(
     (case-insensitive segments, ADS suffixes, and trailing dots/spaces) are also
     checked fail-closed against lowercase route entries.
     """
+    if _leaves_static_root(_strip_root_prefix(path, root_path)):
+        return True
     candidates = _public_path_candidates(path, root_path)
     for candidate in candidates:
         if _is_denied_path(candidate, denied_prefixes):

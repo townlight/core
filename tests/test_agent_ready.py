@@ -1105,6 +1105,10 @@ def test_public_off_switch_blocks_semicolon_and_double_encoded_static_paths(tmp_
             "/api/staff/../../public/%5C/../budget.txt",
             "/c:public/budget.txt",
             "/z/C:/public/budget.txt",
+            "/../root-static/public/budget.txt",
+            "/%2e%2e/root-static/public/budget.txt",
+            "/..%5Croot-static/public/budget.txt",
+            "/z/../../root-static/public/budget.txt",
             "/m/a%5Cb",
             "/m/%0A",
             "/m/%20",
@@ -1209,6 +1213,10 @@ def test_public_rate_limit_cannot_be_bypassed_with_encoded_static_paths(tmp_path
             "/api/staff/../../public/%5C/../file.txt",
             "/c:public/file.txt",
             "/z/C:/public/file.txt",
+            "/../root-static/public/file.txt",
+            "/%2e%2e/root-static/public/file.txt",
+            "/..%5Croot-static/public/file.txt",
+            "/z/../../root-static/public/file.txt",
             "/m/a%5Cb",
             "/m/%0A",
             "/m/%20",
@@ -1252,11 +1260,15 @@ def test_public_matcher_blocks_paths_staticfiles_resolves_to_public_file(tmp_pat
         "/api/staff/../../public/%5C/../budget.txt",
         "/c:public/budget.txt",
         "/z/C:/public/budget.txt",
+        "/../root-static/public/budget.txt",
+        "/%2e%2e/root-static/public/budget.txt",
+        "/..%5Croot-static/public/budget.txt",
+        "/z/../../root-static/public/budget.txt",
     ]
     pool = [
         "z", "..", ".. ", ".", "public", "PUBLIC", "Public", "public.", "public ",
         "public::$INDEX_ALLOCATION", ";a", ";", "%2e%2e", "%252e%252e", "%20",
-        "api", "staff", "admin", "\\", "C:", "c:public",
+        "api", "staff", "admin", "\\", "C:", "c:public", "root-static", "..%5Croot-static",
     ]
     rng = random.Random(20261231)
     generated = [
@@ -1273,6 +1285,17 @@ def test_public_matcher_blocks_paths_staticfiles_resolves_to_public_file(tmp_pat
         root = root_dir.as_posix()
         if full != root and not full.startswith(root + "/"):
             return False
+        return os.path.normcase(os.path.realpath(full)) == os.path.normcase(os.path.realpath(target))
+
+    # Linux can also resolve an escaping path back into the root-mounted site
+    # folder (for example /../root-static/public/budget.txt), because Starlette
+    # joins the relative path onto the static directory.
+    def _linux_escape_target(raw: str) -> bool:
+        decoded = urllib.parse.unquote(raw)
+        rel = posixpath.normpath(posixpath.join(*decoded.split("/")))
+        if rel.startswith(("/", "\\")):
+            return False
+        full = posixpath.normpath(posixpath.join(root_dir.as_posix(), rel))
         return os.path.normcase(os.path.realpath(full)) == os.path.normcase(os.path.realpath(target))
 
     def _windows_static_target(raw: str) -> bool:
@@ -1293,7 +1316,7 @@ def test_public_matcher_blocks_paths_staticfiles_resolves_to_public_file(tmp_pat
         decoded = urllib.parse.unquote(raw)
         is_random = idx >= len(explicit)
         win_hit = _windows_static_target(raw)
-        linux_hit = _linux_static_target(raw)
+        linux_hit = _linux_static_target(raw) or _linux_escape_target(raw)
         if not (win_hit or linux_hit):
             continue
         if not is_random:
