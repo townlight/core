@@ -33,15 +33,6 @@ from townlight_core.agent_ready.store import (
 )
 
 MCP_PROTOCOL_VERSION = "2025-06-18"
-PUBLIC_DISCOVERY_SELF_HANDLED = frozenset(
-    {
-        "/robots.txt",
-        "/llms.txt",
-        "/api/v1/public/openapi.json",
-        "/health",
-        "/healthz",
-    }
-)
 
 
 class HumanOnlyAccessError(HTTPException):
@@ -53,11 +44,14 @@ class HumanOnlyAccessError(HTTPException):
 
 def assert_human_only_route(request: Request) -> None:
     """Reject delegated agent Bearer tokens on human-only municipal actions."""
-    raw = request.headers.get("authorization", "").strip()
-    if len(raw) >= 7 and raw[:7].lower() == "bearer ":
-        token_part = raw[7:].strip()
-        if token_part.lower().startswith("tl_agent_"):
-            raise HumanOnlyAccessError()
+    for raw in request.headers.getlist("authorization"):
+        for header_part in raw.split(","):
+            parts = header_part.strip().split(None, 1)
+            if len(parts) != 2 or parts[0].lower() != "bearer":
+                continue
+            token_part = parts[1].strip()
+            if token_part.lower().startswith("tl_agent_"):
+                raise HumanOnlyAccessError()
 
 
 def assert_public_agents_enabled(store: AgentAccessStore) -> None:
@@ -229,7 +223,17 @@ def mount_agent_ready(
             raw_path = request.scope.get("path") or request.url.path
             root_path = request.scope.get("root_path") or ""
             app_path = strip_root_prefix(raw_path, root_path)
-            if app_path in PUBLIC_DISCOVERY_SELF_HANDLED:
+            if app_path in ("/robots.txt", "/health", "/healthz"):
+                return await call_next(request)
+            canonical_raw = (
+                root_path.replace("\\", "/").rstrip("/") + app_path
+                if root_path
+                else app_path
+            )
+            if (
+                app_path in ("/llms.txt", "/api/v1/public/openapi.json")
+                and raw_path == canonical_raw
+            ):
                 return await call_next(request)
             if matches_public_path(
                 raw_path,
@@ -244,6 +248,7 @@ def mount_agent_ready(
                 limited = _public_rate_limit_response(request, policy.rate_limit_per_minute)
                 if limited is not None:
                     return limited
+                request.state.agent_public_policy_checked = True
             return await call_next(request)
 
     @app.get("/robots.txt", include_in_schema=False)
@@ -260,11 +265,12 @@ def mount_agent_ready(
     @app.get("/llms.txt", include_in_schema=False)
     def _llms(request: Request) -> Response:
         policy = store.policy()
-        if not policy.public_agents_enabled:
-            return _public_agents_disabled_response()
-        limited = _public_rate_limit_response(request, policy.rate_limit_per_minute)
-        if limited is not None:
-            return limited
+        if not getattr(request.state, "agent_public_policy_checked", False):
+            if not policy.public_agents_enabled:
+                return _public_agents_disabled_response()
+            limited = _public_rate_limit_response(request, policy.rate_limit_per_minute)
+            if limited is not None:
+                return limited
         return PlainTextResponse(
             render_llms_txt(
                 product_name=product_name,
@@ -279,12 +285,13 @@ def mount_agent_ready(
 
     @app.get("/api/v1/public/openapi.json", include_in_schema=False)
     def _public_openapi(request: Request) -> Response:
-        policy = store.policy()
-        if not policy.public_agents_enabled:
-            return _public_agents_disabled_response()
-        limited = _public_rate_limit_response(request, policy.rate_limit_per_minute)
-        if limited is not None:
-            return limited
+        if not getattr(request.state, "agent_public_policy_checked", False):
+            policy = store.policy()
+            if not policy.public_agents_enabled:
+                return _public_agents_disabled_response()
+            limited = _public_rate_limit_response(request, policy.rate_limit_per_minute)
+            if limited is not None:
+                return limited
         return JSONResponse(
             build_public_openapi(
                 app,

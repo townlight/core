@@ -29,7 +29,7 @@ def test_release_workflow_uploads_explicit_downloaded_asset_files() -> None:
     publish_script = workflow["jobs"]["publish-release"]["steps"][0]["run"]
 
     assert release_tag["required"] is True
-    assert release_tag["default"] == "v1.3.0.dev5"
+    assert release_tag["default"] == "v1.3.0.dev6"
     assert "v*" in tag_triggers
     assert "townlight_core-*-freeze" in tag_triggers
     assert workflow["jobs"]["cleanroom-rehearsal"]["if"] == "github.event_name == 'workflow_dispatch'"
@@ -40,7 +40,7 @@ def test_release_workflow_uploads_explicit_downloaded_asset_files() -> None:
     assert r"\`\`\`" in create_release_script
     assert release_cleanroom["needs"] == ["create-draft-release"]
     assert workflow["jobs"]["publish-release"]["needs"] == ["release-cleanroom-rehearsal"]
-    assert download_step["uses"] == "actions/download-artifact@v8"
+    assert download_step["uses"] == "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"
     assert download_step["with"]["name"] == "townlight_core-dist"
     assert download_step["with"]["path"] == "release-assets/"
     assert "townlight_core-*-freeze) latest_flag=(--latest=false)" in create_release_script

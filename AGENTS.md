@@ -10,7 +10,7 @@ features or repeated gates. Preserve repository-required CI and data safeguards.
   exemption, scaffold, migration, task and recovery contracts.
 - Primary users: owning Townlight products and platform administrators.
 - Stack: Python 3.11+, FastAPI, SQLAlchemy, Alembic and PostgreSQL/pgvector.
-- Distribution/import: `townlight-core` / `townlight_core`, version `1.3.0.dev5`.
+- Distribution/import: `townlight-core` / `townlight_core`, version `1.3.0.dev6`.
 - Test command: `python -m pytest tests/`; PostgreSQL tests require the declared
   disposable Docker database. Report skips and installed acceptance separately.
 - Lint/static command: `python -m ruff check .`; release command:

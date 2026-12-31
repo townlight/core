@@ -18,6 +18,13 @@ MINOR; bug fixes ship as PATCH.
 
 ## [Unreleased]
 
+## [1.3.0.dev6] - 2026-12-31
+
+### Fixed
+- Hardened `assert_human_only_route()` to inspect every `Authorization` header (including duplicate and comma-combined values) and to split `Bearer` from the token on any whitespace, so tab-separated or multi-header `tl_agent_...` tokens can no longer bypass human-only gates.
+- Normalized trailing CR/LF, leading duplicate slashes, and trailing-slash `root_path` values in `strip_root_prefix()` so `%0A`-suffixed and mounted/path-prefixed public routes still enforce the public OFF switch and sliding-window rate limit, while `/health` stays exempt and discovery handlers avoid double-counting rate-limit tokens.
+- Pinned remaining GitHub Actions in core workflows to full commit SHAs and updated the release workflow default tag to `v1.3.0.dev6`.
+
 ## [1.3.0.dev5] - 2026-12-31
 
 ### Added

@@ -1622,3 +1622,158 @@ def test_public_openapi_does_not_expand_template_to_private_route_names(tmp_path
     assert "/m/{item_id}/history" in paths
     assert "/m/settings" not in paths
     assert "/m/settings/history" not in paths
+
+
+def test_human_only_gate_rejects_tab_and_duplicate_authorization_headers(tmp_path: Path) -> None:
+    from starlette.requests import Request
+
+    from townlight_core.agent_ready import HumanOnlyAccessError
+
+    app, _ = _make_app(tmp_path)
+    client = TestClient(app)
+    op = {"X-Operator": "clerk-1"}
+    assert client.put(
+        "/api/v1/agent/policy",
+        headers=op,
+        json={"delegated_agents_enabled": True},
+    ).status_code == 200
+    created = client.post(
+        "/api/v1/agent/tokens",
+        headers=op,
+        json={"name": "tab-agent", "scopes": ["read"]},
+    )
+    assert created.status_code == 201
+    bearer = created.json()["bearer_token"]
+
+    for header_value in (
+        f"Bearer\t{bearer}",
+        f"BEARER\t{bearer}",
+        f"Bearer \t {bearer}",
+    ):
+        resp = client.get("/api/v1/agent/policy", headers={"Authorization": header_value})
+        assert resp.status_code == 403, header_value
+        assert client.put(
+            "/api/v1/agent/policy",
+            headers={**op, "Authorization": header_value},
+            json={"ai_training_allowed": True},
+        ).status_code == 403
+        assert client.post(
+            "/api/staff/release",
+            headers={**op, "Authorization": header_value},
+        ).status_code == 403
+
+    # Duplicate Authorization headers: an agent token in any header is rejected.
+    dup_headers = [
+        ("Authorization", "Basic dXNlcjpwYXNz"),
+        ("Authorization", f"Bearer {bearer}"),
+    ]
+    assert client.get("/api/v1/agent/policy", headers=dup_headers).status_code == 403
+    assert client.get(
+        "/api/v1/agent/policy",
+        headers=[("Authorization", f"Bearer\t{bearer}"), ("Authorization", "Basic abc")],
+    ).status_code == 403
+
+    # Direct Request check with duplicate raw headers (and comma-combined value).
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/",
+        "headers": [
+            (b"authorization", b"Basic dXNlcjpwYXNz"),
+            (b"authorization", f"Bearer\t{bearer}".encode()),
+        ],
+    }
+    with pytest.raises(HumanOnlyAccessError):
+        assert_human_only_route(Request(scope))
+    combined_scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/",
+        "headers": [(b"authorization", f"Basic abc, Bearer {bearer}".encode())],
+    }
+    with pytest.raises(HumanOnlyAccessError):
+        assert_human_only_route(Request(combined_scope))
+
+
+def test_trailing_newline_and_root_path_enforce_public_policy_and_rate_limit(tmp_path: Path) -> None:
+    from townlight_core.agent_ready.openapi import matches_public_path, strip_root_prefix
+
+    app, _ = _make_app(tmp_path)
+    client = TestClient(app)
+    op = {"X-Operator": "clerk-1"}
+
+    assert strip_root_prefix("/foo\n", "") == "/foo"
+    assert strip_root_prefix("//foo", "") == "/foo"
+    assert strip_root_prefix("/core/api/v1/public/x\n", "/core/") == "/api/v1/public/x"
+    assert strip_root_prefix("/core//api/v1/public/x", "/core/") == "/api/v1/public/x"
+    kw = {
+        "allowed_exact": ("/health", "/api/v1/public/catalog"),
+        "allowed_prefixes": ("/api/v1/public/",),
+        "denied_prefixes": ("/api/v1/agent", "/api/staff"),
+    }
+    assert matches_public_path("/api/v1/public/catalog\n", **kw) is True
+    assert matches_public_path("/core/api/v1/public/catalog\n", root_path="/core/", **kw) is True
+    assert matches_public_path("/core/health\n", root_path="/core/", **kw) is True
+
+    # OFF switch applies to trailing-newline and mounted/trailing-slash root_path variants.
+    assert client.put(
+        "/api/v1/agent/policy", headers=op, json={"public_agents_enabled": False}
+    ).status_code == 200
+    for path in (
+        "/api/v1/public/catalog%0A",
+        "/llms.txt%0A",
+        "/api/v1/public/openapi.json%0A",
+    ):
+        resp = client.get(path)
+        assert resp.status_code == 403, path
+        assert resp.json()["error"]["code"] == "public_agents_disabled"
+    assert client.get("/health").status_code == 200
+    assert client.get("/health%0A").status_code != 403
+
+    mounted = TestClient(app, root_path="/core")
+    for path in (
+        "/core/api/v1/public/catalog",
+        "/core/api/v1/public/catalog%0A",
+        "/core/llms.txt%0A",
+        "/core/api/v1/public/openapi.json%0A",
+    ):
+        resp = mounted.get(path)
+        assert resp.status_code == 403, path
+        assert resp.json()["error"]["code"] == "public_agents_disabled"
+    assert mounted.get("/core/health").status_code == 200
+
+    prefixed = TestClient(app, client=("198.51.100.51", 50000), root_path="/core/")
+    for path in (
+        "/core//api/v1/public/catalog",
+        "/core//llms.txt",
+        "/core//api/v1/public/openapi.json",
+    ):
+        resp = prefixed.get(path)
+        assert resp.status_code == 403, path
+        assert resp.json()["error"]["code"] == "public_agents_disabled"
+
+    # Rate limit applies to trailing-newline and trailing-slash root_path variants.
+    assert client.put(
+        "/api/v1/agent/policy",
+        headers=op,
+        json={"public_agents_enabled": True, "rate_limit_per_minute": 1},
+    ).status_code == 200
+    limited = TestClient(app, client=("198.51.100.52", 50000))
+    first = limited.get("/api/v1/public/catalog%0A")
+    assert first.status_code in {200, 404}, first.text
+    second = limited.get("/api/v1/public/catalog%0A")
+    assert second.status_code == 429
+    assert second.json()["error"]["code"] == "public_rate_limited"
+
+    limited_mounted = TestClient(app, client=("198.51.100.53", 50000), root_path="/core/")
+    first_m = limited_mounted.get("/core//api/v1/public/catalog")
+    assert first_m.status_code in {200, 404}, first_m.text
+    second_m = limited_mounted.get("/core//api/v1/public/catalog")
+    assert second_m.status_code == 429
+    assert second_m.json()["error"]["code"] == "public_rate_limited"
+
+    limited_disc = TestClient(app, client=("198.51.100.54", 50000))
+    first_d = limited_disc.get("/llms.txt%0A")
+    assert first_d.status_code in {200, 404}, first_d.text
+    second_d = limited_disc.get("/llms.txt%0A")
+    assert second_d.status_code == 429
