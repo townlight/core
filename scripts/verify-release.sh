@@ -129,6 +129,62 @@ else
     fail "version mismatch - surfaces do not agree"
 fi
 
+MANIFEST_VER=$("${PYTHON_CMD[@]}" - <<'PY'
+import json
+from pathlib import Path
+p = Path("install-manifest.json")
+if not p.is_file():
+    print("")
+else:
+    try:
+        print(json.loads(p.read_text(encoding="utf-8")).get("version", ""))
+    except Exception:
+        print("")
+PY
+)
+MANIFEST_URLS_OK=$("${PYTHON_CMD[@]}" - <<'PY'
+import json
+import re
+from pathlib import Path
+
+p = Path("install-manifest.json")
+if not p.is_file():
+    print("missing")
+    raise SystemExit(0)
+data = json.loads(p.read_text(encoding="utf-8"))
+ver = data.get("version", "")
+plats = data.get("platforms") or []
+ok = bool(plats) and bool(ver)
+ver_pat = re.compile(rf"(?<![0-9A-Za-z.])v?{re.escape(ver)}(?![0-9A-Za-z.])")
+for plat in plats:
+    dl = plat.get("download_url", "")
+    cs = plat.get("checksums_url", "")
+    si = plat.get("silent_install", "")
+    hb = plat.get("headless_bootstrap", "")
+    if not isinstance(dl, str) or not isinstance(cs, str):
+        ok = False
+        continue
+    if not ver_pat.search(dl) or not ver_pat.search(cs):
+        ok = False
+    if "releases/download/" not in dl or "releases/download/" not in cs:
+        ok = False
+    if not isinstance(si, str) or not si.strip() or not isinstance(hb, str) or not hb.strip():
+        ok = False
+print("ok" if ok else "invalid")
+PY
+)
+printf '      install-manifest.json   %s\n' "${MANIFEST_VER:-<missing>}"
+if [ -n "$PY_VER" ] && [ "$MANIFEST_VER" = "$PY_VER" ]; then
+    pass "install-manifest.json agrees on $PY_VER"
+else
+    fail "install-manifest.json version mismatch"
+fi
+if [ "$MANIFEST_URLS_OK" = "ok" ]; then
+    pass "install-manifest.json download/checksums URLs match exact version and install commands are present"
+else
+    fail "install-manifest.json download/checksums URLs invalid or install commands missing"
+fi
+
 # --- 3b. release provenance fixtures ----------------------------------------
 info "3b. release provenance fixtures"
 if "${PYTHON_CMD[@]}" scripts/verify-release-provenance.py --fixtures-dir tests/fixtures/release_provenance; then
@@ -146,6 +202,11 @@ for f in README.md CHANGELOG.md CONTRIBUTING.md LICENSE .gitignore docs/index.ht
         fail "missing: $f"
     fi
 done
+if "${PYTHON_CMD[@]}" scripts/gen-user-manual.py --check; then
+    pass "USER-MANUAL.docx / USER-MANUAL.pdf artifacts intact"
+else
+    fail "USER-MANUAL artifacts damaged or missing"
+fi
 
 # --- 5. build artifacts ------------------------------------------------------
 info "5. build artifacts"

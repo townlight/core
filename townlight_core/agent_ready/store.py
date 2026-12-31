@@ -32,6 +32,7 @@ MAX_ACTIVE_TOKENS = 64
 MAX_RETAINED_INACTIVE_TOKENS = 128
 INVALID_AUTH_LIMIT_PER_MINUTE = 30
 WINDOW_MS = 60_000
+MAX_RATE_LIMIT_AUDIT_KEYS = 1024
 
 
 class AgentStoreError(Exception):
@@ -97,7 +98,7 @@ class AgentAuditEntry:
     token_id: str | None
     token_name: str | None
     method: str
-    target: str
+    path_or_tool: str
     outcome: str
     status_code: int
 
@@ -290,7 +291,9 @@ def _state_from_dict(raw: Any) -> _PersistedState:
                 token_id=str(item["token_id"]) if item.get("token_id") is not None else None,
                 token_name=str(item["token_name"]) if item.get("token_name") is not None else None,
                 method=str(item["method"]),
-                target=str(item["target"]),
+                path_or_tool=str(
+                    item["path_or_tool"] if "path_or_tool" in item else item["target"]
+                ),
                 outcome=str(item["outcome"]),
                 status_code=int(item["status_code"]),
             )
@@ -329,6 +332,7 @@ class AgentAccessStore:
         self._valid_scopes = frozenset(valid_scopes)
         self._lock = threading.Lock()
         self._rate_windows: dict[str, deque[int]] = {}
+        self._rate_limit_audit_last: dict[str, int] = {}
         self._invalid_auth_window: deque[int] = deque()
         self._rejected = RejectedCallSummary()
         self._ping_count = 0
@@ -727,18 +731,22 @@ class AgentAccessStore:
         token_id: str | None,
         token_name: str | None,
         method: str,
-        target: str,
         outcome: str,
         status_code: int,
+        path_or_tool: str | None = None,
+        target: str | None = None,
         now_ms: int | None = None,
     ) -> None:
+        resolved = path_or_tool if path_or_tool is not None else target
+        if resolved is None:
+            raise ValueError("record_audit requires path_or_tool (or legacy target).")
         ts = _now_ms() if now_ms is None else now_ms
         entry = AgentAuditEntry(
             timestamp_unix_ms=ts,
             token_id=token_id,
             token_name=token_name,
             method=method,
-            target=_truncate(target, 256),
+            path_or_tool=_truncate(resolved, 256),
             outcome=_truncate(outcome, 64),
             status_code=status_code,
         )
@@ -751,6 +759,46 @@ class AgentAccessStore:
             except AgentStoreError as exc:
                 self._audit_persist_failures += 1
                 LOGGER.warning("Failed to persist agent audit entry to %s: %s", self._path, exc)
+
+    def record_rate_limited_audit(
+        self,
+        *,
+        token_id: str,
+        token_name: str,
+        now_ms: int | None = None,
+    ) -> bool:
+        """Persist at most one ``mcp:rate_limited`` audit entry per token per minute.
+
+        Additional rate-limited calls within the same window are counted only in
+        memory via :meth:`record_rejected` so an agent cannot flood the bounded
+        audit log and evict tool-read records.
+        """
+        mono_ts = self._mono_ms() if now_ms is None else now_ms
+        cutoff = mono_ts - WINDOW_MS
+        with self._lock:
+            stale = [k for k, ts in self._rate_limit_audit_last.items() if ts <= cutoff]
+            for k in stale:
+                del self._rate_limit_audit_last[k]
+            if (
+                len(self._rate_limit_audit_last) >= MAX_RATE_LIMIT_AUDIT_KEYS
+                and token_id not in self._rate_limit_audit_last
+            ):
+                oldest = next(iter(self._rate_limit_audit_last))
+                del self._rate_limit_audit_last[oldest]
+            last = self._rate_limit_audit_last.get(token_id)
+            if last is not None and mono_ts - last < WINDOW_MS:
+                return False
+            self._rate_limit_audit_last[token_id] = mono_ts
+        self.record_audit(
+            token_id=token_id,
+            token_name=token_name,
+            method="POST",
+            path_or_tool="mcp:rate_limited",
+            outcome="rate_limited",
+            status_code=429,
+            now_ms=now_ms,
+        )
+        return True
 
     def audit_snapshot(self) -> dict[str, Any]:
         with self._lock, _interprocess_lock(self._lock_path):
