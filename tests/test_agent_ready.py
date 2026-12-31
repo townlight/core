@@ -1021,7 +1021,6 @@ def test_public_off_switch_blocks_semicolon_and_double_encoded_static_paths(tmp_
     app.mount("/api/v1/public", StaticFiles(directory=str(static_dir)), name="api-public-static")
     app.mount("/files-static", StaticFiles(directory=str(static_dir)), name="files-static")
     app.mount("/api/v1/public/files", StaticFiles(directory=str(static_dir)), name="api-public-files-static")
-    app.mount("/files-static", StaticFiles(directory=str(static_dir)), name="files-static")
 
     @app.get("/health")
     def health() -> dict[str, Any]:
@@ -1122,6 +1121,10 @@ def test_public_off_switch_blocks_semicolon_and_double_encoded_static_paths(tmp_
             "/files-static/c:public/budget.txt",
             "/files-static/C:/public/budget.txt",
             "/files-static/z/C:/public/budget.txt",
+            "/files/PUBLIC~1/budget.txt",
+            "/files/ADOPTE~1.TXT",
+            "/files-static/PUBLIC~1/budget.txt",
+            "/files-static/ADOPTE~1.TXT",
             "/m/a%5Cb",
             "/m/%0A",
             "/m/%20",
@@ -1240,6 +1243,10 @@ def test_public_rate_limit_cannot_be_bypassed_with_encoded_static_paths(tmp_path
             "/files-static/c:public/file.txt",
             "/files-static/C:/public/file.txt",
             "/files-static/z/C:/public/file.txt",
+            "/files/PUBLIC~1/file.txt",
+            "/files/ADOPTE~1.TXT",
+            "/files-static/PUBLIC~1/file.txt",
+            "/files-static/ADOPTE~1.TXT",
             "/m/a%5Cb",
             "/m/%0A",
             "/m/%20",
@@ -1391,6 +1398,10 @@ def test_public_matcher_blocks_paths_escaping_non_root_static_mount(tmp_path: Pa
         "/files/c:public/budget.txt",
         "/files/C:/public/budget.txt",
         "/files/z/C:/public/budget.txt",
+        "/files/PUBLIC~1/budget.txt",
+        "/files/ADOPTE~1.TXT",
+        "/files-static/PUBLIC~1/budget.txt",
+        "/files-static/ADOPTE~1.TXT",
         "/%5C/../../static/public/b",
     ]
     resolved_hits = 0

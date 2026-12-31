@@ -108,13 +108,16 @@ def _windows_style_candidate(candidate: str) -> str:
 
 
 def _leaves_static_root(path: str) -> bool:
-    """Return True when a path escapes a mounted static directory or uses a drive segment.
+    """Return True when a path escapes a mounted static directory or uses a drive/short-name segment.
 
     Starlette resolves ``..`` segments relative to any mounted static directory
     (at ``/`` or another mount address such as ``/files``), so a path such as
     ``/files/../static/public/x`` can re-enter the static folder and serve a
-    public file. Treating any escaping path as fail-closed public ensures the
-    OFF switch and rate limit still apply.
+    public file. Windows drive-colon spellings and Windows 8.3 short-name
+    segments (for example ``PUBLIC~1`` or ``ADOPTE~1.TXT``) can also reach a
+    public file without matching its long route name. Treating any escaping or
+    drive/short-name path as fail-closed public ensures the OFF switch and rate
+    limit still apply.
     """
     decoded = path
     for _ in range(32):
@@ -126,6 +129,10 @@ def _leaves_static_root(path: str) -> bool:
     if any(
         (seg.startswith("..") and not seg.rstrip(" ."))
         or re.match(r"[A-Za-z]:", seg)
+        or re.fullmatch(
+            r"[^.]{1,6}~[0-9]{1,6}(\.[^.]{1,3})?",
+            seg.split(":", 1)[0].rstrip(" ."),
+        )
         for seg in segments
     ):
         return True
@@ -249,22 +256,30 @@ def matches_public_path(
     denied_prefixes: Sequence[str],
     root_path: str | None = None,
 ) -> bool:
-    """Single shared matcher used by public OpenAPI filtering and the OFF switch.
+    """Public policy/rate-limit path matcher for the OFF switch and public routes.
 
-    Non-slash exact entries match only that exact path (including ``{param}``
-    templates); slash-ending prefix entries match the base path and subpaths.
-    ``root_path`` prefixes are stripped so mounted apps and path-prefixed
-    deployments cannot bypass the public policy switch. Denied prefixes are
-    checked per candidate (raw, POSIX-normalized, decoded, normalized, and
-    Windows-normalized forms) rather than short-circuiting the whole path, so a
-    private-looking prefix that normalizes to a public file (for example
-    ``/api/staff/../../public/file.txt``) still enforces the public OFF switch
-    and rate limit while genuinely private paths remain denied. Raw paths are
-    matched literally (without stripping whitespace or rewriting backslashes)
-    in addition to decoded/normalized candidates so odd characters inside
-    ``{param}`` routes cannot skip policy checks. Windows-style spellings
+    Public OpenAPI filtering uses ``_matches_openapi_path`` (literal route
+    template matching) instead; this matcher is used by the public policy and
+    rate-limit middleware. Non-slash exact entries match only that exact path
+    (including ``{param}`` templates); slash-ending prefix entries match the
+    base path and subpaths. ``root_path`` prefixes are stripped so mounted apps
+    and path-prefixed deployments cannot bypass the public policy switch.
+    Denied prefixes are checked per candidate (raw, POSIX-normalized, decoded,
+    normalized, and Windows-normalized forms) rather than short-circuiting the
+    whole path, so a private-looking prefix that normalizes to a public file
+    (for example ``/api/staff/../../public/file.txt``) still enforces the public
+    OFF switch and rate limit while genuinely private paths remain denied. Raw
+    paths are matched literally (without stripping whitespace or rewriting
+    backslashes) in addition to decoded/normalized candidates so odd characters
+    inside ``{param}`` routes cannot skip policy checks. Windows-style spellings
     (case-insensitive segments, ADS suffixes, and trailing dots/spaces) are also
-    checked fail-closed against lowercase route entries.
+    checked fail-closed against lowercase route entries. Paths that escape a
+    mounted static directory or contain ``..``, drive-colon, or Windows 8.3
+    short-name segments are checked before the candidate loop and always return
+    True (fail-closed public), even when the path also carries a denied prefix
+    (for example ``/api/staff/a/../b`` or ``/api/staff/docs/C:/x``); this never
+    exposes a private route and only keeps the OFF switch and rate limit in
+    force.
     """
     if _leaves_static_root(_strip_root_prefix(path, root_path)):
         return True
