@@ -155,7 +155,7 @@ data = json.loads(p.read_text(encoding="utf-8"))
 ver = data.get("version", "")
 plats = data.get("platforms") or []
 ok = bool(plats) and bool(ver)
-ver_pat = re.compile(rf"(?<![0-9A-Za-z.]){re.escape(ver)}(?![0-9A-Za-z.])")
+ver_pat = re.compile(rf"(?<![0-9A-Za-z.])v?{re.escape(ver)}(?![0-9A-Za-z.])")
 for plat in plats:
     dl = plat.get("download_url", "")
     cs = plat.get("checksums_url", "")
