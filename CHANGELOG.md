@@ -18,6 +18,17 @@ MINOR; bug fixes ship as PATCH.
 
 ## [Unreleased]
 
+## [1.3.0.dev6] - 2026-12-31
+
+### Fixed
+- Hardened `assert_human_only_route()` to inspect every `Authorization` header (including duplicate and comma-combined values) and to split `Bearer` from the token on any whitespace, so tab-separated or multi-header `tl_agent_...` tokens can no longer bypass human-only gates.
+- Normalized trailing CR/LF, leading duplicate slashes, and trailing-slash `root_path` values in `strip_root_prefix()` so `%0A`-suffixed and mounted/path-prefixed public routes still enforce the public OFF switch and sliding-window rate limit, while canonical `/health` stays exempt and discovery handlers avoid double-counting rate-limit tokens.
+- `/llms.txt` and `/api/v1/public/openapi.json` now always check the public-agents OFF switch even when `enforce_public_policy=False`, and the middleware records this app's own limiter object (rather than a shared boolean) in `request.state` so a parent app mounted around a child app cannot disable the child's OFF-switch or rate-limit checks.
+- `/health%0A`, `/healthz%0A`, and `/robots.txt%0A` no longer skip the public policy middleware; only the canonical raw path is exempt. `/health` and `/robots.txt` stay exempt when a reverse proxy sets `root_path` but forwards request paths without that prefix.
+- `matches_public_path()` now also evaluates the root-stripped path with its trailing CR/LF tail preserved, so parameterized exact public routes (for example `/m/{id}`) cannot bypass the public OFF switch or rate limit via `%0A`/`%0D` suffixes when mounted or deployed with a `root_path`.
+- `scripts/gen-user-manual.py` now hashes `USER-MANUAL.md` with CRLF normalized to LF so `USER-MANUAL.source.sha256` matches the blob stored in git on Windows and Linux checkouts.
+- Pinned remaining GitHub Actions in core workflows to full commit SHAs and updated the release workflow default tag to `v1.3.0.dev6`. The `townlight/.github/.github/workflows/update-keeper.yml@main` reusable workflow call is the intentional exception, because it is the organization-level updater shared across all Townlight repositories and is updated centrally.
+
 ## [1.3.0.dev5] - 2026-12-31
 
 ### Added

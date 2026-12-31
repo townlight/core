@@ -759,7 +759,8 @@ def gen_pdf_fallback(md: str, dest: Path, work_dir: Path) -> None:
 
 
 def _source_sha256(path: Path = SRC) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    # Normalize CRLF to LF so the recorded hash matches the LF blob stored in git.
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
 def check_artifacts(

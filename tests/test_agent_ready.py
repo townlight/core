@@ -901,6 +901,127 @@ def test_enforce_public_policy_false_still_blocks_llms_and_openapi_when_off(tmp_
     assert client.get("/health").status_code == 200
 
 
+def test_enforce_public_policy_false_with_rate_limit_still_checks_off_switch(tmp_path: Path) -> None:
+    app = FastAPI(title="Policy Flag Rate Limit", version="1.0.0")
+    store = AgentAccessStore(tmp_path / "agent-access.json", valid_scopes=("read",))
+
+    def require_operator(x_operator: str | None = Header(default=None)) -> str:
+        if x_operator != "clerk-1":
+            raise HTTPException(status_code=401)
+        return x_operator
+
+    @app.get("/health")
+    def health() -> dict[str, Any]:
+        return {"ok": True}
+
+    @app.get("/api/v1/public/catalog")
+    def catalog() -> dict[str, Any]:
+        return {"items": []}
+
+    mount_agent_ready(
+        app,
+        product_name="Policy Flag Rate Limit",
+        version="1.0.0",
+        summary="Test enforce_public_policy=False with public_rate_limit=True.",
+        store=store,
+        require_operator=require_operator,
+        public_routes=("/health", "/api/v1/public/catalog"),
+        enforce_public_policy=False,
+        public_rate_limit=True,
+    )
+    client = TestClient(app)
+    op = {"X-Operator": "clerk-1"}
+    assert client.put("/api/v1/agent/policy", headers=op, json={"public_agents_enabled": False}).status_code == 200
+    assert client.get("/llms.txt").status_code == 403
+    assert client.get("/api/v1/public/openapi.json").status_code == 403
+    assert client.get("/api/v1/public/catalog").status_code == 200
+
+    assert client.put(
+        "/api/v1/agent/policy",
+        headers=op,
+        json={"public_agents_enabled": True, "rate_limit_per_minute": 1},
+    ).status_code == 200
+    limited = TestClient(app, client=("198.51.100.61", 50000))
+    assert limited.get("/llms.txt").status_code == 200
+    second = limited.get("/api/v1/public/openapi.json")
+    assert second.status_code == 429
+    assert second.json()["error"]["code"] == "public_rate_limited"
+
+    # Non-canonical discovery path is rate-limited once by the middleware, not twice.
+    limited_nl = TestClient(app, client=("198.51.100.62", 50000))
+    first_nl = limited_nl.get("/llms.txt%0A")
+    assert first_nl.status_code in {200, 404}, first_nl.text
+    assert limited_nl.get("/llms.txt%0A").status_code == 429
+
+
+def test_parent_app_cannot_disable_child_app_public_checks(tmp_path: Path) -> None:
+    parent = FastAPI(title="Parent", version="1.0.0")
+    parent_store = AgentAccessStore(tmp_path / "parent-access.json", valid_scopes=("read",))
+    child = FastAPI(title="Child", version="1.0.0")
+    child_store = AgentAccessStore(tmp_path / "child-access.json", valid_scopes=("read",))
+
+    def require_operator(x_operator: str | None = Header(default=None)) -> str:
+        if x_operator != "clerk-1":
+            raise HTTPException(status_code=401)
+        return x_operator
+
+    @parent.get("/health")
+    def parent_health() -> dict[str, Any]:
+        return {"ok": True}
+
+    @parent.get("/portal/status")
+    def portal_status() -> dict[str, Any]:
+        return {"ok": True}
+
+    @child.get("/health")
+    def child_health() -> dict[str, Any]:
+        return {"ok": True}
+
+    mount_agent_ready(
+        parent,
+        product_name="Parent",
+        version="1.0.0",
+        summary="Parent app.",
+        store=parent_store,
+        require_operator=require_operator,
+        public_routes=("/health", "/portal/"),
+    )
+    mount_agent_ready(
+        child,
+        product_name="Child",
+        version="1.0.0",
+        summary="Child app.",
+        store=child_store,
+        require_operator=require_operator,
+        public_routes=("/health",),
+    )
+    parent.mount("/portal", child)
+    client = TestClient(parent)
+    op = {"X-Operator": "clerk-1"}
+
+    # Parent stays ON while the child app is OFF with its own store.
+    assert client.put(
+        "/api/v1/agent/policy", headers=op, json={"public_agents_enabled": True}
+    ).status_code == 200
+    assert client.put(
+        "/portal/api/v1/agent/policy", headers=op, json={"public_agents_enabled": False}
+    ).status_code == 200
+    resp = client.get("/portal/llms.txt")
+    assert resp.status_code == 403
+    assert resp.json()["error"]["code"] == "public_agents_disabled"
+
+    # Child rate limit is enforced even though the parent already checked its own limiter.
+    assert client.put(
+        "/portal/api/v1/agent/policy",
+        headers=op,
+        json={"public_agents_enabled": True, "rate_limit_per_minute": 1},
+    ).status_code == 200
+    limited = TestClient(parent, client=("198.51.100.63", 50000))
+    assert limited.get("/portal/llms.txt").status_code == 200
+    assert limited.get("/portal/llms.txt").status_code == 429
+    assert limited.get("/portal/llms.txt").status_code == 429
+
+
 def test_legacy_sidecar_target_field_is_still_read(tmp_path: Path) -> None:
     sidecar = tmp_path / "agent-access.json"
     legacy = {
@@ -1622,3 +1743,252 @@ def test_public_openapi_does_not_expand_template_to_private_route_names(tmp_path
     assert "/m/{item_id}/history" in paths
     assert "/m/settings" not in paths
     assert "/m/settings/history" not in paths
+
+
+def test_human_only_gate_rejects_tab_and_duplicate_authorization_headers(tmp_path: Path) -> None:
+    from starlette.requests import Request
+
+    from townlight_core.agent_ready import HumanOnlyAccessError
+
+    app, _ = _make_app(tmp_path)
+    client = TestClient(app)
+    op = {"X-Operator": "clerk-1"}
+    assert client.put(
+        "/api/v1/agent/policy",
+        headers=op,
+        json={"delegated_agents_enabled": True},
+    ).status_code == 200
+    created = client.post(
+        "/api/v1/agent/tokens",
+        headers=op,
+        json={"name": "tab-agent", "scopes": ["read"]},
+    )
+    assert created.status_code == 201
+    bearer = created.json()["bearer_token"]
+
+    for header_value in (
+        f"Bearer\t{bearer}",
+        f"BEARER\t{bearer}",
+        f"Bearer \t {bearer}",
+    ):
+        resp = client.get("/api/v1/agent/policy", headers={"Authorization": header_value})
+        assert resp.status_code == 403, header_value
+        assert client.put(
+            "/api/v1/agent/policy",
+            headers={**op, "Authorization": header_value},
+            json={"ai_training_allowed": True},
+        ).status_code == 403
+        assert client.post(
+            "/api/staff/release",
+            headers={**op, "Authorization": header_value},
+        ).status_code == 403
+
+    # Duplicate Authorization headers: an agent token in any header is rejected.
+    dup_headers = [
+        ("Authorization", "Basic dXNlcjpwYXNz"),
+        ("Authorization", f"Bearer {bearer}"),
+    ]
+    assert client.get("/api/v1/agent/policy", headers=dup_headers).status_code == 403
+    assert client.get(
+        "/api/v1/agent/policy",
+        headers=[("Authorization", f"Bearer\t{bearer}"), ("Authorization", "Basic abc")],
+    ).status_code == 403
+
+    # Direct Request check with duplicate raw headers (and comma-combined value).
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/",
+        "headers": [
+            (b"authorization", b"Basic dXNlcjpwYXNz"),
+            (b"authorization", f"Bearer\t{bearer}".encode()),
+        ],
+    }
+    with pytest.raises(HumanOnlyAccessError):
+        assert_human_only_route(Request(scope))
+    combined_scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/",
+        "headers": [(b"authorization", f"Basic abc, Bearer {bearer}".encode())],
+    }
+    with pytest.raises(HumanOnlyAccessError):
+        assert_human_only_route(Request(combined_scope))
+
+
+def test_trailing_newline_and_root_path_enforce_public_policy_and_rate_limit(tmp_path: Path) -> None:
+    from townlight_core.agent_ready.openapi import matches_public_path, strip_root_prefix
+
+    app, _ = _make_app(tmp_path)
+    client = TestClient(app)
+    op = {"X-Operator": "clerk-1"}
+
+    assert strip_root_prefix("/foo\n", "") == "/foo"
+    assert strip_root_prefix("//foo", "") == "/foo"
+    assert strip_root_prefix("/core/api/v1/public/x\n", "/core/") == "/api/v1/public/x"
+    assert strip_root_prefix("/core//api/v1/public/x", "/core/") == "/api/v1/public/x"
+    kw = {
+        "allowed_exact": ("/health", "/api/v1/public/catalog"),
+        "allowed_prefixes": ("/api/v1/public/",),
+        "denied_prefixes": ("/api/v1/agent", "/api/staff"),
+    }
+    assert matches_public_path("/api/v1/public/catalog\n", **kw) is True
+    assert matches_public_path("/core/api/v1/public/catalog\n", root_path="/core/", **kw) is True
+    assert matches_public_path("/core/health\n", root_path="/core/", **kw) is True
+
+    # OFF switch applies to trailing-newline and mounted/trailing-slash root_path variants.
+    assert client.put(
+        "/api/v1/agent/policy", headers=op, json={"public_agents_enabled": False}
+    ).status_code == 200
+    for path in (
+        "/api/v1/public/catalog%0A",
+        "/llms.txt%0A",
+        "/api/v1/public/openapi.json%0A",
+    ):
+        resp = client.get(path)
+        assert resp.status_code == 403, path
+        assert resp.json()["error"]["code"] == "public_agents_disabled"
+    assert client.get("/health").status_code == 200
+    for path in ("/health%0A", "/healthz%0A", "/robots.txt%0A"):
+        resp = client.get(path)
+        assert resp.status_code == 403, path
+        assert resp.json()["error"]["code"] == "public_agents_disabled"
+
+    mounted = TestClient(app, root_path="/core")
+    for path in (
+        "/core/api/v1/public/catalog",
+        "/core/api/v1/public/catalog%0A",
+        "/core/llms.txt%0A",
+        "/core/api/v1/public/openapi.json%0A",
+    ):
+        resp = mounted.get(path)
+        assert resp.status_code == 403, path
+        assert resp.json()["error"]["code"] == "public_agents_disabled"
+    assert mounted.get("/core/health").status_code == 200
+
+    prefixed = TestClient(app, client=("198.51.100.51", 50000), root_path="/core/")
+    for path in (
+        "/core//api/v1/public/catalog",
+        "/core//llms.txt",
+        "/core//api/v1/public/openapi.json",
+    ):
+        resp = prefixed.get(path)
+        assert resp.status_code == 403, path
+        assert resp.json()["error"]["code"] == "public_agents_disabled"
+
+    # Rate limit applies to trailing-newline and trailing-slash root_path variants.
+    assert client.put(
+        "/api/v1/agent/policy",
+        headers=op,
+        json={"public_agents_enabled": True, "rate_limit_per_minute": 1},
+    ).status_code == 200
+    limited = TestClient(app, client=("198.51.100.52", 50000))
+    first = limited.get("/api/v1/public/catalog%0A")
+    assert first.status_code in {200, 404}, first.text
+    second = limited.get("/api/v1/public/catalog%0A")
+    assert second.status_code == 429
+    assert second.json()["error"]["code"] == "public_rate_limited"
+
+    limited_mounted = TestClient(app, client=("198.51.100.53", 50000), root_path="/core/")
+    first_m = limited_mounted.get("/core//api/v1/public/catalog")
+    assert first_m.status_code in {200, 404}, first_m.text
+    second_m = limited_mounted.get("/core//api/v1/public/catalog")
+    assert second_m.status_code == 429
+    assert second_m.json()["error"]["code"] == "public_rate_limited"
+
+    limited_disc = TestClient(app, client=("198.51.100.54", 50000))
+    first_d = limited_disc.get("/llms.txt%0A")
+    assert first_d.status_code in {200, 404}, first_d.text
+    second_d = limited_disc.get("/llms.txt%0A")
+    assert second_d.status_code == 429
+
+    # Trailing-slash root_path with doubled slash counts the discovery request once.
+    limited_root = TestClient(app, client=("198.51.100.55", 50000), root_path="/core/")
+    first_r = limited_root.get("/core//llms.txt")
+    assert first_r.status_code in {200, 404}, first_r.text
+    second_r = limited_root.get("/core//llms.txt")
+    assert second_r.status_code == 429
+
+
+def test_health_and_robots_stay_exempt_when_proxy_strips_root_path_prefix(tmp_path: Path) -> None:
+    app, _ = _make_app(tmp_path)
+    op = {"X-Operator": "clerk-1"}
+    # Proxy sets root_path="/core" but forwards paths without the /core prefix.
+    proxied = TestClient(app, root_path="/core")
+    assert proxied.get("/health").status_code == 200
+    assert proxied.get("/robots.txt").status_code == 200
+
+    client_off = TestClient(app, root_path="/core")
+    assert client_off.put(
+        "/api/v1/agent/policy", headers=op, json={"public_agents_enabled": False}
+    ).status_code == 200
+    health_off = proxied.get("/health")
+    assert health_off.status_code == 200
+    robots_off = proxied.get("/robots.txt")
+    assert robots_off.status_code == 200
+    assert "search=no" in robots_off.text
+    # Trailing-newline health/robots are still not exempt even with stripped prefix.
+    for path in ("/health%0A", "/robots.txt%0A"):
+        resp = proxied.get(path)
+        assert resp.status_code == 403, path
+        assert resp.json()["error"]["code"] == "public_agents_disabled"
+
+    assert client_off.put(
+        "/api/v1/agent/policy",
+        headers=op,
+        json={"public_agents_enabled": True, "rate_limit_per_minute": 1},
+    ).status_code == 200
+    limited = TestClient(app, client=("198.51.100.61", 50000), root_path="/core")
+    for _ in range(4):
+        assert limited.get("/health").status_code == 200
+        assert limited.get("/robots.txt").status_code == 200
+
+
+def test_trailing_newline_parameter_route_with_root_path_enforces_public_policy(tmp_path: Path) -> None:
+    app = FastAPI(title="Template Demo", version="1.0.0")
+    store = AgentAccessStore(tmp_path / "agent-access.json", valid_scopes=("read",))
+
+    def require_operator(x_operator: str | None = Header(default=None)) -> str:
+        if x_operator != "clerk-1":
+            raise HTTPException(status_code=401, detail="Operator session required.")
+        return x_operator
+
+    @app.get("/m/{item_id}")
+    def item(item_id: str) -> dict[str, Any]:
+        return {"id": item_id}
+
+    mount_agent_ready(
+        app,
+        product_name="Template Demo",
+        version="1.0.0",
+        summary="Template route with root_path.",
+        store=store,
+        require_operator=require_operator,
+        public_routes=("/health", "/m/{id}"),
+    )
+    op = {"X-Operator": "clerk-1"}
+    plain = TestClient(app)
+    mounted = TestClient(app, root_path="/core")
+    assert plain.put("/api/v1/agent/policy", headers=op, json={"public_agents_enabled": False}).status_code == 200
+    for client, path in (
+        (plain, "/m/%0D"),
+        (plain, "/m/%0A"),
+        (mounted, "/core/m/%0D"),
+        (mounted, "/core/m/%0A"),
+    ):
+        resp = client.get(path)
+        assert resp.status_code == 403, path
+        assert resp.json()["error"]["code"] == "public_agents_disabled"
+
+    assert plain.put(
+        "/api/v1/agent/policy",
+        headers=op,
+        json={"public_agents_enabled": True, "rate_limit_per_minute": 1},
+    ).status_code == 200
+    limited = TestClient(app, client=("198.51.100.62", 50000), root_path="/core")
+    for path in ("/core/m/%0D", "/core/m/%0A"):
+        statuses = [limited.get(path).status_code for _ in range(4)]
+        assert statuses[0] == 200, (path, statuses)
+        assert statuses[1:] == [429, 429, 429], (path, statuses)
+        # Reset the shared limiter bucket between paths by using a fresh client.
+        limited = TestClient(app, client=("198.51.100.63", 50000), root_path="/core")

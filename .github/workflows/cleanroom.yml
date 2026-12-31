@@ -30,7 +30,7 @@ jobs:
       CLEANROOM_RUN_COUNT: "2"
     steps:
       - name: Check out harness
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
@@ -39,7 +39,7 @@ jobs:
       - name: Run TownlightCore cleanroom harness
         run: bash scripts/run-townlight_core-cleanroom.sh "$TARGET_COMMIT" "docs/evidence/co6-ci-${TARGET_COMMIT}"
       - name: Upload cleanroom evidence
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: townlight_core-co6-cleanroom-${{ env.TARGET_COMMIT }}
           path: docs/evidence/co6-ci-${{ env.TARGET_COMMIT }}/

@@ -77,16 +77,17 @@ def _normalize_path_preserve_segments(raw: str) -> str:
 
 
 def _strip_root_prefix(candidate: str, root_path: str | None) -> str:
+    raw = "/" + candidate.rstrip("\r\n").lstrip("/")
     if not root_path:
-        return candidate
+        return raw
     rp = _normalize_route_pattern(root_path).rstrip("/")
     if not rp:
-        return candidate
-    if candidate == rp:
+        return raw
+    if raw == rp:
         return "/"
-    if candidate.startswith(rp + "/"):
-        return candidate[len(rp) :]
-    return candidate
+    if raw.startswith(rp + "/"):
+        return "/" + raw[len(rp) :].lstrip("/")
+    return raw
 
 
 def strip_root_prefix(path: str, root_path: str | None) -> str:
@@ -152,7 +153,9 @@ def _leaves_static_root(path: str) -> bool:
 
 def _public_path_candidates(path: str, root_path: str | None) -> list[str]:
     candidates: list[str] = []
-    for raw in (path, _strip_root_prefix(path, root_path)):
+    stripped = _strip_root_prefix(path, root_path)
+    tail = path[len(path.rstrip("\r\n")) :]
+    for raw in (path, stripped, stripped + tail):
         if raw not in candidates:
             candidates.append(raw)
     slash_path = path.replace("\\", "/")
