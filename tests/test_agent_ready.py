@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import posixpath
 import random
 import re
 import socket
@@ -1100,6 +1101,10 @@ def test_public_off_switch_blocks_semicolon_and_double_encoded_static_paths(tmp_
             "/PUBLIC/budget.txt",
             "/public./budget.txt",
             "/public%20/budget.txt",
+            "/z/../public/%5C/../budget.txt",
+            "/api/staff/../../public/%5C/../budget.txt",
+            "/c:public/budget.txt",
+            "/z/C:/public/budget.txt",
             "/m/a%5Cb",
             "/m/%0A",
             "/m/%20",
@@ -1200,6 +1205,10 @@ def test_public_rate_limit_cannot_be_bypassed_with_encoded_static_paths(tmp_path
             "/PUBLIC/file.txt",
             "/public./file.txt",
             "/public%20/file.txt",
+            "/z/../public/%5C/../file.txt",
+            "/api/staff/../../public/%5C/../file.txt",
+            "/c:public/file.txt",
+            "/z/C:/public/file.txt",
             "/m/a%5Cb",
             "/m/%0A",
             "/m/%20",
@@ -1239,33 +1248,66 @@ def test_public_matcher_blocks_paths_staticfiles_resolves_to_public_file(tmp_pat
         "/public%20/budget.txt",
         "/public::$INDEX_ALLOCATION/budget.txt",
         "/z/../public/.. /budget.txt",
+        "/z/../public/%5C/../budget.txt",
+        "/api/staff/../../public/%5C/../budget.txt",
+        "/c:public/budget.txt",
+        "/z/C:/public/budget.txt",
     ]
     pool = [
         "z", "..", ".. ", ".", "public", "PUBLIC", "Public", "public.", "public ",
         "public::$INDEX_ALLOCATION", ";a", ";", "%2e%2e", "%252e%252e", "%20",
-        "api", "staff", "admin",
+        "api", "staff", "admin", "\\", "C:", "c:public",
     ]
     rng = random.Random(20261231)
     generated = [
-        "/" + "/".join(rng.choice(pool) for _ in range(rng.randint(1, 6)))
+        "/" + "/".join(rng.choice(pool) for _ in range(rng.randint(1, 6))) + "/budget.txt"
         for _ in range(1500)
     ]
-    checked = 0
-    for raw in [*explicit, *generated]:
+
+    def _linux_static_target(raw: str) -> bool:
+        decoded = urllib.parse.unquote(raw)
+        rel = posixpath.normpath(posixpath.join(*decoded.split("/")))
+        if rel.startswith(("/", "\\")):
+            return False
+        full = posixpath.normpath(posixpath.join(root_dir.as_posix(), rel))
+        root = root_dir.as_posix()
+        if full != root and not full.startswith(root + "/"):
+            return False
+        return os.path.normcase(os.path.realpath(full)) == os.path.normcase(os.path.realpath(target))
+
+    def _windows_static_target(raw: str) -> bool:
         decoded = urllib.parse.unquote(raw)
         rel = sf.get_path({"path": decoded, "root_path": ""})
         try:
             full, stat = sf.lookup_path(rel)
         except (OSError, ValueError):
-            full, stat = "", None
+            return False
         if stat is None:
+            return False
+        return os.path.normcase(os.path.realpath(full)) == os.path.normcase(os.path.realpath(target))
+
+    explicit_checked = 0
+    random_win_hits = 0
+    random_linux_hits = 0
+    for idx, raw in enumerate([*explicit, *generated]):
+        decoded = urllib.parse.unquote(raw)
+        is_random = idx >= len(explicit)
+        win_hit = _windows_static_target(raw)
+        linux_hit = _linux_static_target(raw)
+        if not (win_hit or linux_hit):
             continue
-        if os.path.normcase(os.path.realpath(full)) != os.path.normcase(os.path.realpath(target)):
-            continue
-        checked += 1
-        assert matches_public_path(decoded, **kw) is True, f"StaticFiles resolved {raw!r} -> {full!r}"
+        if not is_random:
+            explicit_checked += 1
+        else:
+            if win_hit:
+                random_win_hits += 1
+            if linux_hit:
+                random_linux_hits += 1
+        assert matches_public_path(decoded, **kw) is True, f"StaticFiles resolved {raw!r} -> {target}"
         assert matches_public_path(raw, **kw) is True, f"raw {raw!r}"
-    assert checked >= 5
+    assert explicit_checked >= 5
+    assert random_win_hits >= 20
+    assert random_linux_hits >= 20
 
 
 def test_public_openapi_publishes_path_converter_routes(tmp_path: Path) -> None:

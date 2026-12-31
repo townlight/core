@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import functools
+import ntpath
 import posixpath
 import re
 import urllib.parse
@@ -115,10 +116,12 @@ def _public_path_candidates(path: str, root_path: str | None) -> list[str]:
     preserve_segments = _normalize_path_preserve_segments(path)
     bases = [
         slash_path,
+        posixpath.normpath(path),
         posixpath.normpath(slash_path),
         preserve_segments,
         posixpath.normpath(preserve_segments),
         _normalize_path(path),
+        ntpath.splitdrive(ntpath.normpath(ntpath.join(*path.split("/"))))[1],
     ]
     for base in bases:
         for cand in (base, _strip_root_prefix(base, root_path)):
