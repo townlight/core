@@ -147,8 +147,8 @@ def mount_agent_ready(
     tools = mcp_tools or {}
     public_routes_tuple = tuple(public_routes)
     public_limiter = SlidingWindowRateLimiter()
-    exact_routes = tuple(p for p in public_routes_tuple if not p.endswith("/"))
-    prefix_routes = tuple(p for p in public_routes_tuple if p.endswith("/"))
+    exact_routes = tuple(p for p in public_routes_tuple if p == "/" or not p.endswith("/"))
+    prefix_routes = tuple(p for p in public_routes_tuple if p != "/" and p.endswith("/"))
     allowed_exact = tuple(
         dict.fromkeys(
             [
@@ -203,7 +203,7 @@ def mount_agent_ready(
             raw_path = request.scope.get("path") or request.url.path
             root_path = request.scope.get("root_path") or ""
             app_path = strip_root_path(raw_path, root_path)
-            if app_path.startswith("/api/v1/agent/") or app_path in PUBLIC_DISCOVERY_SELF_HANDLED:
+            if app_path == "/api/v1/agent" or app_path.startswith("/api/v1/agent/") or app_path in PUBLIC_DISCOVERY_SELF_HANDLED:
                 return await call_next(request)
             if matches_public_path(
                 raw_path,

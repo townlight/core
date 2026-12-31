@@ -789,11 +789,11 @@ def test_public_off_switch_matches_openapi_allowlist_including_templates_prefixe
     assert mounted.get("/core/records/staff/edit").status_code == 200
 
     # Direct matcher checks for normalization edge cases (double slash, percent-encoding, backslash).
-    kw = dict(
-        allowed_exact=("/health", "/m/{id}", "/records"),
-        allowed_prefixes=("/api/v1/public/", "/api/public/", "/custom-prefix/"),
-        denied_prefixes=("/api/staff", "/api/admin", "/api/installer", "/api/v1/agent"),
-    )
+    kw = {
+        "allowed_exact": ("/health", "/m/{id}", "/records"),
+        "allowed_prefixes": ("/api/v1/public/", "/api/public/", "/custom-prefix/"),
+        "denied_prefixes": ("/api/staff", "/api/admin", "/api/installer", "/api/v1/agent"),
+    }
     assert matches_public_path("//api/v1/public/x", **kw) is True
     assert matches_public_path("/%61pi/v1/public/x", **kw) is True
     assert matches_public_path("/api\\v1\\public\\x", **kw) is True
@@ -927,3 +927,153 @@ def test_windows_socket_reuse_50_loops(tmp_path: Path) -> None:
     finally:
         server.should_exit = True
         thread.join(timeout=5)
+
+
+def test_public_off_switch_blocks_semicolon_and_double_encoded_static_paths(tmp_path: Path) -> None:
+    from fastapi.staticfiles import StaticFiles
+
+    static_dir = tmp_path / "static"
+    static_dir.mkdir()
+    (static_dir / "file.txt").write_text("public file\n", encoding="utf-8")
+
+    app = FastAPI(title="Static Bypass Module", version="1.0.0")
+    store = AgentAccessStore(tmp_path / "agent-access.json", valid_scopes=("read",))
+
+    def require_operator(x_operator: str | None = Header(default=None)) -> str:
+        if x_operator != "clerk-1":
+            raise HTTPException(status_code=401)
+        return x_operator
+
+    app.mount("/public", StaticFiles(directory=str(static_dir)), name="public-static")
+    app.mount("/api/v1/public", StaticFiles(directory=str(static_dir)), name="api-public-static")
+
+    @app.get("/health")
+    def health() -> dict[str, Any]:
+        return {"ok": True}
+
+    mount_agent_ready(
+        app,
+        product_name="Static Bypass",
+        version="1.0.0",
+        summary="Static path bypass regression test.",
+        store=store,
+        require_operator=require_operator,
+        public_routes=("/health", "/public/", "/api/v1/public/"),
+    )
+    client = TestClient(app)
+    op = {"X-Operator": "clerk-1"}
+
+    assert client.get("/public/file.txt").status_code == 200
+    assert client.put("/api/v1/agent/policy", headers=op, json={"public_agents_enabled": False}).status_code == 200
+
+    bypass_paths = (
+        "/public/file.txt",
+        "/public/..;/../file.txt",
+        "/public/%252e%252e/../file.txt",
+        "/%70ublic/..;/../file.txt",
+        "/api/v1/public/file.txt",
+        "/api/v1/public/..;/../file.txt",
+        "/api/v1/public/%252e%252e/../file.txt",
+    )
+    for path in bypass_paths:
+        resp = client.get(path)
+        assert resp.status_code == 403, f"{path} returned {resp.status_code}"
+        assert resp.json()["error"]["code"] == "public_agents_disabled"
+
+    kw = {
+        "allowed_exact": ("/health",),
+        "allowed_prefixes": ("/public/", "/api/v1/public/"),
+        "denied_prefixes": ("/api/v1/agent",),
+    }
+    from townlight_core.agent_ready.openapi import matches_public_path
+
+    for path in bypass_paths:
+        assert matches_public_path(path, **kw) is True, path
+    assert matches_public_path("/core/public/..;/../file.txt", root_path="/core", **kw) is True
+
+
+def test_public_root_route_slash_is_enforced_as_exact(tmp_path: Path) -> None:
+    app = FastAPI(title="Root Exact Module", version="1.0.0")
+    store = AgentAccessStore(tmp_path / "agent-access.json", valid_scopes=("read",))
+
+    def require_operator(x_operator: str | None = Header(default=None)) -> str:
+        if x_operator != "clerk-1":
+            raise HTTPException(status_code=401)
+        return x_operator
+
+    @app.get("/")
+    def root() -> dict[str, Any]:
+        return {"home": True}
+
+    @app.get("/health")
+    def health() -> dict[str, Any]:
+        return {"ok": True}
+
+    mount_agent_ready(
+        app,
+        product_name="Root Exact",
+        version="1.0.0",
+        summary="Root route exact matching test.",
+        store=store,
+        require_operator=require_operator,
+        public_routes=("/", "/health"),
+    )
+    client = TestClient(app)
+    op = {"X-Operator": "clerk-1"}
+
+    assert client.get("/").status_code == 200
+    assert client.put("/api/v1/agent/policy", headers=op, json={"public_agents_enabled": False}).status_code == 200
+    resp = client.get("/")
+    assert resp.status_code == 403
+    assert resp.json()["error"]["code"] == "public_agents_disabled"
+
+    assert client.put("/api/v1/agent/policy", headers=op, json={"public_agents_enabled": True}).status_code == 200
+    openapi = client.get("/api/v1/public/openapi.json").json()
+    assert "/" in openapi["paths"]
+
+
+def test_public_openapi_does_not_expand_template_to_private_route_names(tmp_path: Path) -> None:
+    app = FastAPI(title="Template Literal Module", version="1.0.0")
+    store = AgentAccessStore(tmp_path / "agent-access.json", valid_scopes=("read",))
+
+    def require_operator(x_operator: str | None = Header(default=None)) -> str:
+        if x_operator != "clerk-1":
+            raise HTTPException(status_code=401)
+        return x_operator
+
+    @app.get("/m/{item_id}")
+    def item(item_id: str) -> dict[str, Any]:
+        return {"item_id": item_id}
+
+    @app.get("/m/{item_id}/history")
+    def item_history(item_id: str) -> dict[str, Any]:
+        return {"item_id": item_id}
+
+    @app.get("/m/settings")
+    def settings() -> dict[str, Any]:
+        return {"private": True}
+
+    @app.get("/m/settings/history")
+    def settings_history() -> dict[str, Any]:
+        return {"private": True}
+
+    @app.get("/health")
+    def health() -> dict[str, Any]:
+        return {"ok": True}
+
+    mount_agent_ready(
+        app,
+        product_name="Template Literal",
+        version="1.0.0",
+        summary="OpenAPI template literal matching test.",
+        store=store,
+        require_operator=require_operator,
+        public_routes=("/health", "/m/{item_id}", "/m/{item_id}/"),
+    )
+    client = TestClient(app)
+    openapi = client.get("/api/v1/public/openapi.json").json()
+    paths = set(openapi["paths"])
+    assert "/m/{item_id}" in paths
+    assert "/m/{item_id}/history" in paths
+    assert "/m/settings" not in paths
+    assert "/m/settings/history" not in paths

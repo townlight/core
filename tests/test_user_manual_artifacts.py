@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import shutil
 import sys
 from pathlib import Path
 
@@ -33,16 +34,21 @@ def test_check_artifacts_reports_missing_files(tmp_path: Path) -> None:
     assert any("missing" in p for p in problems)
 
 
+def test_check_artifacts_detects_stale_source_hash(tmp_path: Path) -> None:
+    mod = _load_manual_script()
+    root = Path(__file__).resolve().parents[1]
+    docx = tmp_path / "USER-MANUAL.docx"
+    pdf = tmp_path / "USER-MANUAL.pdf"
+    shutil.copy2(root / "USER-MANUAL.docx", docx)
+    shutil.copy2(root / "USER-MANUAL.pdf", pdf)
+    (tmp_path / "USER-MANUAL.source.sha256").write_text("0" * 64 + "\n", encoding="utf-8")
+    problems = mod.check_artifacts(docx, pdf)
+    assert any("does not match" in p for p in problems)
+
+
 def test_render_mermaid_flowchart_produces_valid_png_and_svg(tmp_path: Path) -> None:
     mod = _load_manual_script()
-    src = "\n".join(
-        [
-            "flowchart LR",
-            '  A["Public Agent"] --> B["Public Route"]',
-            '  B --> C["Policy Check"]',
-            '  D["Agent"] -. "403" .-> E["Human Gate"]',
-        ]
-    )
+    src = 'flowchart LR\n  A["Public Agent"] --> B["Public Route"]\n  B --> C["Policy Check"]\n  D["Agent"] -. "403" .-> E["Human Gate"]'
     png = tmp_path / "flow.png"
     svg = tmp_path / "flow.svg"
     mod.render_mermaid_flowchart(src, png, svg)

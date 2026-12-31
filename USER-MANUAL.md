@@ -23,11 +23,11 @@ flowchart LR
   Public["Public Agent / Crawler"] --> Discovery["/robots.txt, /llms.txt & /api/v1/public/openapi.json"]
   Public --> Matcher["Shared Public Path Matcher (exact, template, prefix, root_path)"]
   Matcher --> Policy["Public Policy & Sliding-Window Rate Limit"]
-  Agent["Delegated Agent (tl_agent_...)"] --> MCP["POST /api/v1/agent/mcp"]
-  MCP --> Store["AgentAccessStore (Atomic JSON + Quarantine)"]
   Human["Human Operator Session"] --> Controls["/api/v1/agent/policy, /tokens, /audit"]
-  Controls --> Store
+  Controls --> Store["AgentAccessStore (Atomic JSON + Quarantine)"]
   Human --> Gate["Human-Only Municipal Routes"]
+  Agent["Delegated Agent (tl_agent_...)"] --> MCP["POST /api/v1/agent/mcp"]
+  MCP --> Store
   Agent -. "403 Forbidden" .-> Gate
 ```
 

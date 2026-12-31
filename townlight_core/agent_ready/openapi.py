@@ -53,6 +53,55 @@ def _normalize_route_pattern(raw: str) -> str:
     return s
 
 
+def _normalize_path_preserve_segments(raw: str) -> str:
+    """Decode percent-escapes and normalize slashes without collapsing ``..`` or ``;``.
+
+    Some ASGI servers and static-file mounts normalize ``..`` or strip ``;``
+    differently; keeping this form lets the policy matcher catch encoded or
+    semicolon-smuggled paths that still begin with a public prefix.
+    """
+    decoded = raw.replace("\\", "/")
+    for _ in range(32):
+        nxt = urllib.parse.unquote(decoded)
+        if nxt == decoded:
+            break
+        decoded = nxt
+    decoded = decoded.replace("\\", "/")
+    while "//" in decoded:
+        decoded = decoded.replace("//", "/")
+    if not decoded.startswith("/"):
+        decoded = "/" + decoded
+    return decoded
+
+
+def _strip_root_prefix(candidate: str, root_path: str | None) -> str:
+    if not root_path:
+        return candidate
+    rp = _normalize_route_pattern(root_path).rstrip("/")
+    if not rp:
+        return candidate
+    if candidate == rp:
+        return "/"
+    if candidate.startswith(rp + "/"):
+        return candidate[len(rp) :]
+    return candidate
+
+
+def _public_path_candidates(path: str, root_path: str | None) -> list[str]:
+    bases = [
+        path.replace("\\", "/"),
+        _normalize_path_preserve_segments(path),
+        _normalize_path(path),
+    ]
+    candidates: list[str] = []
+    for base in bases:
+        for cand in (base, _strip_root_prefix(base, root_path)):
+            normalized = _normalize_route_pattern(cand)
+            if normalized not in candidates:
+                candidates.append(normalized)
+    return candidates
+
+
 def strip_root_path(path: str, root_path: str | None) -> str:
     """Return the normalized app-relative path after stripping an ASGI root_path."""
     norm = _normalize_path(path)
@@ -107,7 +156,10 @@ def _matches_allowed_path(
                 return True
         else:
             trimmed = _normalize_path(pat).rstrip("/")
-            if norm == trimmed:
+            if not trimmed:
+                if norm == "/":
+                    return True
+            elif norm == trimmed:
                 return True
     for pref in allowed_prefixes:
         pat = _normalize_route_pattern(pref)
@@ -116,7 +168,9 @@ def _matches_allowed_path(
                 return True
         else:
             trimmed = _normalize_path(pat).rstrip("/")
-            if trimmed and (norm == trimmed or norm.startswith(trimmed + "/")):
+            if not trimmed:
+                return True
+            if norm == trimmed or norm.startswith(trimmed + "/"):
                 return True
     return False
 
@@ -134,22 +188,56 @@ def matches_public_path(
     Non-slash exact entries match only that exact path (including ``{param}``
     templates); slash-ending prefix entries match the base path and subpaths.
     ``root_path`` prefixes are stripped so mounted apps and path-prefixed
-    deployments cannot bypass the public policy switch.
+    deployments cannot bypass the public policy switch. Both the raw path and
+    decoded/normalized forms are checked so encoded or semicolon-smuggled paths
+    handled differently by downstream static mounts cannot skip policy checks.
     """
-    candidates: list[str] = []
-    norm = _normalize_path(path)
-    candidates.append(norm)
-    if root_path:
-        stripped = strip_root_path(path, root_path)
-        if stripped not in candidates:
-            candidates.append(stripped)
-    allowed = False
+    candidates = _public_path_candidates(path, root_path)
     for candidate in candidates:
         if _is_denied_path(candidate, denied_prefixes):
             return False
+    for candidate in candidates:
         if _matches_allowed_path(candidate, allowed_exact, allowed_prefixes):
-            allowed = True
-    return allowed
+            return True
+    return False
+
+
+def _matches_openapi_path(
+    path: str,
+    *,
+    allowed_exact: Sequence[str],
+    allowed_prefixes: Sequence[str],
+    denied_prefixes: Sequence[str],
+) -> bool:
+    """Match OpenAPI route templates literally so ``/m/{id}`` never exposes ``/m/settings``."""
+    norm = _normalize_route_pattern(path)
+    if _is_denied_path(norm, denied_prefixes):
+        return False
+    for exact in allowed_exact:
+        pat = _normalize_route_pattern(exact)
+        if "{" in pat:
+            if norm == pat:
+                return True
+        else:
+            trimmed = _normalize_path(pat).rstrip("/")
+            if not trimmed:
+                if norm == "/":
+                    return True
+            elif norm == trimmed:
+                return True
+    for pref in allowed_prefixes:
+        pat = _normalize_route_pattern(pref)
+        if "{" in pat:
+            base = pat.rstrip("/")
+            if norm == base or norm.startswith(pat):
+                return True
+        else:
+            trimmed = _normalize_path(pat).rstrip("/")
+            if not trimmed:
+                return True
+            if norm == trimmed or norm.startswith(trimmed + "/"):
+                return True
+    return False
 
 
 def _collect_refs(node: Any, out: set[str]) -> None:
@@ -189,7 +277,7 @@ def build_public_openapi(
     full = copy.deepcopy(app.openapi())
     filtered_paths: dict[str, Any] = {}
     for path, path_item in full.get("paths", {}).items():
-        if not matches_public_path(
+        if not _matches_openapi_path(
             path,
             allowed_exact=allowed_exact,
             allowed_prefixes=allowed_prefixes,

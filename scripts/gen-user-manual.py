@@ -33,6 +33,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "USER-MANUAL.md"
 OUT_DOCX = ROOT / "USER-MANUAL.docx"
 OUT_PDF = ROOT / "USER-MANUAL.pdf"
+SOURCE_HASH_FILE = ROOT / "USER-MANUAL.source.sha256"
 DIAGRAMS_DIR = ROOT / "docs" / "diagrams"
 
 MERMAID_FENCE_RE = re.compile(r"```[ \t]*mermaid[ \t]*\r?\n(.*?)```", re.DOTALL)
@@ -478,8 +479,7 @@ def gen_pdf_soffice(docx_path: Path, dest: Path, work_dir: Path) -> bool:
         check=True,
         cwd=str(ROOT),
         timeout=240,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        capture_output=True,
     )
     generated = dest.parent / f"{docx_path.stem}.pdf"
     if generated != dest and generated.exists():
@@ -677,7 +677,14 @@ def gen_pdf_fallback(md: str, dest: Path, work_dir: Path) -> None:
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import inch
     from reportlab.platypus import Image as RLImage
-    from reportlab.platypus import Paragraph, Preformatted, SimpleDocTemplate, Spacer, Table, TableStyle
+    from reportlab.platypus import (
+        Paragraph,
+        Preformatted,
+        SimpleDocTemplate,
+        Spacer,
+        Table,
+        TableStyle,
+    )
 
     styles = getSampleStyleSheet()
     code_style = ParagraphStyle(
@@ -751,13 +758,36 @@ def gen_pdf_fallback(md: str, dest: Path, work_dir: Path) -> None:
 # --- Artifact verification (--check) ----------------------------------------
 
 
-def check_artifacts(docx_path: Path = OUT_DOCX, pdf_path: Path = OUT_PDF) -> list[str]:
+def _source_sha256(path: Path = SRC) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def check_artifacts(
+    docx_path: Path = OUT_DOCX,
+    pdf_path: Path = OUT_PDF,
+    *,
+    source_path: Path = SRC,
+    source_hash_path: Path | None = None,
+) -> list[str]:
     """Return a list of structural problems in the generated DOCX/PDF manual."""
     problems: list[str] = []
     if not docx_path.is_file():
         return [f"missing {docx_path.name}"]
     if not pdf_path.is_file():
         return [f"missing {pdf_path.name}"]
+    if source_hash_path is None:
+        source_hash_path = docx_path.parent / SOURCE_HASH_FILE.name
+    if not source_hash_path.is_file():
+        problems.append(f"missing {source_hash_path.name}")
+    else:
+        recorded = source_hash_path.read_text(encoding="utf-8").strip().split()
+        recorded_hash = recorded[0] if recorded else ""
+        actual_hash = _source_sha256(source_path)
+        if recorded_hash != actual_hash:
+            problems.append(
+                f"{source_hash_path.name} does not match {source_path.name} "
+                f"(recorded {recorded_hash[:12] or 'empty'}, source {actual_hash[:12]})"
+            )
 
     with zipfile.ZipFile(docx_path) as zf:
         doc_xml = zf.read("word/document.xml").decode("utf-8", errors="replace")
@@ -858,6 +888,8 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"wrote {OUT_DOCX.relative_to(ROOT)} ({OUT_DOCX.stat().st_size} bytes)")
     print(f"wrote {OUT_PDF.relative_to(ROOT)} ({OUT_PDF.stat().st_size} bytes)")
+    SOURCE_HASH_FILE.write_text(_source_sha256(SRC) + "\n", encoding="utf-8")
+    print(f"wrote {SOURCE_HASH_FILE.relative_to(ROOT)}")
     problems = check_artifacts(OUT_DOCX, OUT_PDF)
     if problems:
         for problem in problems:

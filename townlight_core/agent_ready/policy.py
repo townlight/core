@@ -114,9 +114,13 @@ class SlidingWindowRateLimiter:
         now = self._clock()
         cutoff = now - self._window
         limit = self._limit
-        if limit_per_minute is not None and not isinstance(limit_per_minute, bool) and isinstance(limit_per_minute, int):
-            if 1 <= limit_per_minute <= MAX_RATE_LIMIT_PER_MINUTE:
-                limit = limit_per_minute
+        if (
+            limit_per_minute is not None
+            and not isinstance(limit_per_minute, bool)
+            and isinstance(limit_per_minute, int)
+            and 1 <= limit_per_minute <= MAX_RATE_LIMIT_PER_MINUTE
+        ):
+            limit = limit_per_minute
         with self._lock:
             if key in self._buckets:
                 self._buckets.move_to_end(key)
