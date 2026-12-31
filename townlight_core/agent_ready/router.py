@@ -223,13 +223,16 @@ def mount_agent_ready(
             raw_path = request.scope.get("path") or request.url.path
             root_path = request.scope.get("root_path") or ""
             app_path = strip_root_prefix(raw_path, root_path)
-            if app_path in ("/robots.txt", "/health", "/healthz"):
-                return await call_next(request)
             canonical_raw = (
                 root_path.replace("\\", "/").rstrip("/") + app_path
                 if root_path
                 else app_path
             )
+            if (
+                app_path in ("/robots.txt", "/health", "/healthz")
+                and raw_path == canonical_raw
+            ):
+                return await call_next(request)
             if (
                 app_path in ("/llms.txt", "/api/v1/public/openapi.json")
                 and raw_path == canonical_raw
@@ -248,7 +251,10 @@ def mount_agent_ready(
                 limited = _public_rate_limit_response(request, policy.rate_limit_per_minute)
                 if limited is not None:
                     return limited
-                request.state.agent_public_policy_checked = True
+                # Store this app's own limiter object (not a bare boolean) so a
+                # parent app mounted around this one cannot skip this app's
+                # rate-limit check via shared request.state.
+                request.state.agent_public_policy_checked = public_limiter
             return await call_next(request)
 
     @app.get("/robots.txt", include_in_schema=False)
@@ -265,9 +271,9 @@ def mount_agent_ready(
     @app.get("/llms.txt", include_in_schema=False)
     def _llms(request: Request) -> Response:
         policy = store.policy()
-        if not getattr(request.state, "agent_public_policy_checked", False):
-            if not policy.public_agents_enabled:
-                return _public_agents_disabled_response()
+        if not policy.public_agents_enabled:
+            return _public_agents_disabled_response()
+        if getattr(request.state, "agent_public_policy_checked", None) is not public_limiter:
             limited = _public_rate_limit_response(request, policy.rate_limit_per_minute)
             if limited is not None:
                 return limited
@@ -285,10 +291,10 @@ def mount_agent_ready(
 
     @app.get("/api/v1/public/openapi.json", include_in_schema=False)
     def _public_openapi(request: Request) -> Response:
-        if not getattr(request.state, "agent_public_policy_checked", False):
-            policy = store.policy()
-            if not policy.public_agents_enabled:
-                return _public_agents_disabled_response()
+        policy = store.policy()
+        if not policy.public_agents_enabled:
+            return _public_agents_disabled_response()
+        if getattr(request.state, "agent_public_policy_checked", None) is not public_limiter:
             limited = _public_rate_limit_response(request, policy.rate_limit_per_minute)
             if limited is not None:
                 return limited

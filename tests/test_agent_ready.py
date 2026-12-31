@@ -901,6 +901,127 @@ def test_enforce_public_policy_false_still_blocks_llms_and_openapi_when_off(tmp_
     assert client.get("/health").status_code == 200
 
 
+def test_enforce_public_policy_false_with_rate_limit_still_checks_off_switch(tmp_path: Path) -> None:
+    app = FastAPI(title="Policy Flag Rate Limit", version="1.0.0")
+    store = AgentAccessStore(tmp_path / "agent-access.json", valid_scopes=("read",))
+
+    def require_operator(x_operator: str | None = Header(default=None)) -> str:
+        if x_operator != "clerk-1":
+            raise HTTPException(status_code=401)
+        return x_operator
+
+    @app.get("/health")
+    def health() -> dict[str, Any]:
+        return {"ok": True}
+
+    @app.get("/api/v1/public/catalog")
+    def catalog() -> dict[str, Any]:
+        return {"items": []}
+
+    mount_agent_ready(
+        app,
+        product_name="Policy Flag Rate Limit",
+        version="1.0.0",
+        summary="Test enforce_public_policy=False with public_rate_limit=True.",
+        store=store,
+        require_operator=require_operator,
+        public_routes=("/health", "/api/v1/public/catalog"),
+        enforce_public_policy=False,
+        public_rate_limit=True,
+    )
+    client = TestClient(app)
+    op = {"X-Operator": "clerk-1"}
+    assert client.put("/api/v1/agent/policy", headers=op, json={"public_agents_enabled": False}).status_code == 200
+    assert client.get("/llms.txt").status_code == 403
+    assert client.get("/api/v1/public/openapi.json").status_code == 403
+    assert client.get("/api/v1/public/catalog").status_code == 200
+
+    assert client.put(
+        "/api/v1/agent/policy",
+        headers=op,
+        json={"public_agents_enabled": True, "rate_limit_per_minute": 1},
+    ).status_code == 200
+    limited = TestClient(app, client=("198.51.100.61", 50000))
+    assert limited.get("/llms.txt").status_code == 200
+    second = limited.get("/api/v1/public/openapi.json")
+    assert second.status_code == 429
+    assert second.json()["error"]["code"] == "public_rate_limited"
+
+    # Non-canonical discovery path is rate-limited once by the middleware, not twice.
+    limited_nl = TestClient(app, client=("198.51.100.62", 50000))
+    first_nl = limited_nl.get("/llms.txt%0A")
+    assert first_nl.status_code in {200, 404}, first_nl.text
+    assert limited_nl.get("/llms.txt%0A").status_code == 429
+
+
+def test_parent_app_cannot_disable_child_app_public_checks(tmp_path: Path) -> None:
+    parent = FastAPI(title="Parent", version="1.0.0")
+    parent_store = AgentAccessStore(tmp_path / "parent-access.json", valid_scopes=("read",))
+    child = FastAPI(title="Child", version="1.0.0")
+    child_store = AgentAccessStore(tmp_path / "child-access.json", valid_scopes=("read",))
+
+    def require_operator(x_operator: str | None = Header(default=None)) -> str:
+        if x_operator != "clerk-1":
+            raise HTTPException(status_code=401)
+        return x_operator
+
+    @parent.get("/health")
+    def parent_health() -> dict[str, Any]:
+        return {"ok": True}
+
+    @parent.get("/portal/status")
+    def portal_status() -> dict[str, Any]:
+        return {"ok": True}
+
+    @child.get("/health")
+    def child_health() -> dict[str, Any]:
+        return {"ok": True}
+
+    mount_agent_ready(
+        parent,
+        product_name="Parent",
+        version="1.0.0",
+        summary="Parent app.",
+        store=parent_store,
+        require_operator=require_operator,
+        public_routes=("/health", "/portal/"),
+    )
+    mount_agent_ready(
+        child,
+        product_name="Child",
+        version="1.0.0",
+        summary="Child app.",
+        store=child_store,
+        require_operator=require_operator,
+        public_routes=("/health",),
+    )
+    parent.mount("/portal", child)
+    client = TestClient(parent)
+    op = {"X-Operator": "clerk-1"}
+
+    # Parent stays ON while the child app is OFF with its own store.
+    assert client.put(
+        "/api/v1/agent/policy", headers=op, json={"public_agents_enabled": True}
+    ).status_code == 200
+    assert client.put(
+        "/portal/api/v1/agent/policy", headers=op, json={"public_agents_enabled": False}
+    ).status_code == 200
+    resp = client.get("/portal/llms.txt")
+    assert resp.status_code == 403
+    assert resp.json()["error"]["code"] == "public_agents_disabled"
+
+    # Child rate limit is enforced even though the parent already checked its own limiter.
+    assert client.put(
+        "/portal/api/v1/agent/policy",
+        headers=op,
+        json={"public_agents_enabled": True, "rate_limit_per_minute": 1},
+    ).status_code == 200
+    limited = TestClient(parent, client=("198.51.100.63", 50000))
+    assert limited.get("/portal/llms.txt").status_code == 200
+    assert limited.get("/portal/llms.txt").status_code == 429
+    assert limited.get("/portal/llms.txt").status_code == 429
+
+
 def test_legacy_sidecar_target_field_is_still_read(tmp_path: Path) -> None:
     sidecar = tmp_path / "agent-access.json"
     legacy = {
@@ -1728,7 +1849,10 @@ def test_trailing_newline_and_root_path_enforce_public_policy_and_rate_limit(tmp
         assert resp.status_code == 403, path
         assert resp.json()["error"]["code"] == "public_agents_disabled"
     assert client.get("/health").status_code == 200
-    assert client.get("/health%0A").status_code != 403
+    for path in ("/health%0A", "/healthz%0A", "/robots.txt%0A"):
+        resp = client.get(path)
+        assert resp.status_code == 403, path
+        assert resp.json()["error"]["code"] == "public_agents_disabled"
 
     mounted = TestClient(app, root_path="/core")
     for path in (
@@ -1777,3 +1901,10 @@ def test_trailing_newline_and_root_path_enforce_public_policy_and_rate_limit(tmp
     assert first_d.status_code in {200, 404}, first_d.text
     second_d = limited_disc.get("/llms.txt%0A")
     assert second_d.status_code == 429
+
+    # Trailing-slash root_path with doubled slash counts the discovery request once.
+    limited_root = TestClient(app, client=("198.51.100.55", 50000), root_path="/core/")
+    first_r = limited_root.get("/core//llms.txt")
+    assert first_r.status_code in {200, 404}, first_r.text
+    second_r = limited_root.get("/core//llms.txt")
+    assert second_r.status_code == 429
