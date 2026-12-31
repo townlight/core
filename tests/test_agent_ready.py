@@ -1003,6 +1003,8 @@ def test_public_off_switch_blocks_semicolon_and_double_encoded_static_paths(tmp_
     static_dir.mkdir()
     (static_dir / "file.txt").write_text("public file\n", encoding="utf-8")
     (static_dir / "budget.txt").write_text("public budget\n", encoding="utf-8")
+    (static_dir / "public").mkdir()
+    (static_dir / "public" / "budget.txt").write_text("public budget\n", encoding="utf-8")
     root_dir = tmp_path / "root-static"
     (root_dir / "public").mkdir(parents=True)
     (root_dir / "public" / "budget.txt").write_text("public budget\n", encoding="utf-8")
@@ -1017,7 +1019,9 @@ def test_public_off_switch_blocks_semicolon_and_double_encoded_static_paths(tmp_
 
     app.mount("/public", StaticFiles(directory=str(static_dir)), name="public-static")
     app.mount("/api/v1/public", StaticFiles(directory=str(static_dir)), name="api-public-static")
+    app.mount("/files-static", StaticFiles(directory=str(static_dir)), name="files-static")
     app.mount("/api/v1/public/files", StaticFiles(directory=str(static_dir)), name="api-public-files-static")
+    app.mount("/files-static", StaticFiles(directory=str(static_dir)), name="files-static")
 
     @app.get("/health")
     def health() -> dict[str, Any]:
@@ -1047,6 +1051,7 @@ def test_public_off_switch_blocks_semicolon_and_double_encoded_static_paths(tmp_
             "/public/",
             "/api/v1/public/",
             "/files/{p:path}",
+            "/files-static/public/",
             "/m/{item_id}",
             "/w/1/{item_id}",
         ),
@@ -1063,6 +1068,7 @@ def test_public_off_switch_blocks_semicolon_and_double_encoded_static_paths(tmp_
     try:
         assert _raw_get(port, "/public/file.txt")[0] == 200
         assert _raw_get(port, "/public/budget.txt")[0] == 200
+        assert _raw_get(port, "/files-static/public/budget.txt")[0] == 200
         assert _raw_get(port, "/api/staff/../../public/budget.txt")[0] == 200
         assert _raw_get(port, "/api/v1/agent/../../../public/budget.txt")[0] == 200
         assert _raw_get(port, "/api/admin/%2e%2e/%2e%2e/public/budget.txt")[0] == 200
@@ -1109,6 +1115,13 @@ def test_public_off_switch_blocks_semicolon_and_double_encoded_static_paths(tmp_
             "/%2e%2e/root-static/public/budget.txt",
             "/..%5Croot-static/public/budget.txt",
             "/z/../../root-static/public/budget.txt",
+            "/files-static/../static/public/budget.txt",
+            "/files-static/%2e%2e/static/public/budget.txt",
+            "/files-static/..%5Cstatic/public/budget.txt",
+            "/files-static/z/../../static/public/budget.txt",
+            "/files-static/c:public/budget.txt",
+            "/files-static/C:/public/budget.txt",
+            "/files-static/z/C:/public/budget.txt",
             "/m/a%5Cb",
             "/m/%0A",
             "/m/%20",
@@ -1125,7 +1138,7 @@ def test_public_off_switch_blocks_semicolon_and_double_encoded_static_paths(tmp_
 
     kw = {
         "allowed_exact": ("/health", "/m/{item_id}", "/w/1/{item_id}"),
-        "allowed_prefixes": ("/public/", "/api/v1/public/", "/files/{p:path}"),
+        "allowed_prefixes": ("/public/", "/api/v1/public/", "/files/{p:path}", "/files-static/public/"),
         "denied_prefixes": ("/api/staff", "/api/admin", "/api/v1/agent"),
     }
     from townlight_core.agent_ready.openapi import matches_public_path
@@ -1145,6 +1158,8 @@ def test_public_rate_limit_cannot_be_bypassed_with_encoded_static_paths(tmp_path
     static_dir.mkdir()
     (static_dir / "file.txt").write_text("public file\n", encoding="utf-8")
     (static_dir / "budget.txt").write_text("public budget\n", encoding="utf-8")
+    (static_dir / "public").mkdir()
+    (static_dir / "public" / "file.txt").write_text("public file\n", encoding="utf-8")
     root_dir = tmp_path / "root-static"
     (root_dir / "public").mkdir(parents=True)
     (root_dir / "public" / "file.txt").write_text("public file\n", encoding="utf-8")
@@ -1163,6 +1178,7 @@ def test_public_rate_limit_cannot_be_bypassed_with_encoded_static_paths(tmp_path
 
     app.mount("/public", StaticFiles(directory=str(static_dir)), name="public-static")
     app.mount("/api/v1/public", StaticFiles(directory=str(static_dir)), name="api-public-static")
+    app.mount("/files-static", StaticFiles(directory=str(static_dir)), name="files-static")
 
     @app.get("/health")
     def health() -> dict[str, Any]:
@@ -1183,7 +1199,7 @@ def test_public_rate_limit_cannot_be_bypassed_with_encoded_static_paths(tmp_path
         summary="Static path rate limit regression test.",
         store=store,
         require_operator=require_operator,
-        public_routes=("/health", "/public/", "/api/v1/public/", "/files/{p:path}", "/m/{item_id}"),
+        public_routes=("/health", "/public/", "/api/v1/public/", "/files/{p:path}", "/files-static/public/", "/m/{item_id}"),
     )
     app.mount("/", StaticFiles(directory=str(root_dir)), name="root-static")
     server, thread, port = _start_uvicorn(app)
@@ -1217,6 +1233,13 @@ def test_public_rate_limit_cannot_be_bypassed_with_encoded_static_paths(tmp_path
             "/%2e%2e/root-static/public/file.txt",
             "/..%5Croot-static/public/file.txt",
             "/z/../../root-static/public/file.txt",
+            "/files-static/../static/public/file.txt",
+            "/files-static/%2e%2e/static/public/file.txt",
+            "/files-static/..%5Cstatic/public/file.txt",
+            "/files-static/z/../../static/public/file.txt",
+            "/files-static/c:public/file.txt",
+            "/files-static/C:/public/file.txt",
+            "/files-static/z/C:/public/file.txt",
             "/m/a%5Cb",
             "/m/%0A",
             "/m/%20",
@@ -1264,6 +1287,14 @@ def test_public_matcher_blocks_paths_staticfiles_resolves_to_public_file(tmp_pat
         "/%2e%2e/root-static/public/budget.txt",
         "/..%5Croot-static/public/budget.txt",
         "/z/../../root-static/public/budget.txt",
+        "/files-static/../static/public/budget.txt",
+        "/files-static/%2e%2e/static/public/budget.txt",
+        "/files-static/..%5Cstatic/public/budget.txt",
+        "/files-static/z/../../static/public/budget.txt",
+        "/files-static/c:public/budget.txt",
+        "/files-static/C:/public/budget.txt",
+        "/files-static/z/C:/public/budget.txt",
+        "/%5C/../../static/public/b",
     ]
     pool = [
         "z", "..", ".. ", ".", "public", "PUBLIC", "Public", "public.", "public ",
@@ -1312,6 +1343,9 @@ def test_public_matcher_blocks_paths_staticfiles_resolves_to_public_file(tmp_pat
     explicit_checked = 0
     random_win_hits = 0
     random_linux_hits = 0
+    for raw in explicit:
+        assert matches_public_path(urllib.parse.unquote(raw), **kw) is True, f"explicit decoded {raw!r}"
+        assert matches_public_path(raw, **kw) is True, f"explicit raw {raw!r}"
     for idx, raw in enumerate([*explicit, *generated]):
         decoded = urllib.parse.unquote(raw)
         is_random = idx >= len(explicit)
@@ -1331,6 +1365,53 @@ def test_public_matcher_blocks_paths_staticfiles_resolves_to_public_file(tmp_pat
     assert explicit_checked >= 5
     assert random_win_hits >= 20
     assert random_linux_hits >= 20
+
+
+def test_public_matcher_blocks_paths_escaping_non_root_static_mount(tmp_path: Path) -> None:
+    from fastapi.staticfiles import StaticFiles
+
+    from townlight_core.agent_ready.openapi import matches_public_path
+
+    static_dir = tmp_path / "static"
+    (static_dir / "public").mkdir(parents=True)
+    target = static_dir / "public" / "budget.txt"
+    target.write_text("public budget\n", encoding="utf-8")
+    sf = StaticFiles(directory=str(static_dir))
+    kw = {
+        "allowed_exact": ("/health",),
+        "allowed_prefixes": ("/files/public/",),
+        "denied_prefixes": ("/api/staff", "/api/admin", "/api/v1/agent"),
+    }
+    explicit = [
+        "/files/public/budget.txt",
+        "/files/../static/public/budget.txt",
+        "/files/%2e%2e/static/public/budget.txt",
+        "/files/..%5Cstatic/public/budget.txt",
+        "/files/z/../../static/public/budget.txt",
+        "/files/c:public/budget.txt",
+        "/files/C:/public/budget.txt",
+        "/files/z/C:/public/budget.txt",
+        "/%5C/../../static/public/b",
+    ]
+    resolved_hits = 0
+    for raw in explicit:
+        decoded = urllib.parse.unquote(raw)
+        assert matches_public_path(decoded, **kw) is True, f"decoded {raw!r}"
+        assert matches_public_path(raw, **kw) is True, f"raw {raw!r}"
+        # Confirm the static handler itself resolves the escaping paths to the
+        # public file (the mount prefix is stripped before StaticFiles sees it).
+        rel_scope = decoded[len("/files") :] if decoded.startswith("/files/") else decoded
+        rel = sf.get_path({"path": rel_scope, "root_path": ""})
+        try:
+            full, stat = sf.lookup_path(rel)
+        except (OSError, ValueError):
+            continue
+        if stat is not None and os.path.normcase(os.path.realpath(full)) == os.path.normcase(
+            os.path.realpath(target)
+        ):
+            resolved_hits += 1
+            assert matches_public_path(decoded, **kw) is True
+    assert resolved_hits >= 2
 
 
 def test_public_openapi_publishes_path_converter_routes(tmp_path: Path) -> None:

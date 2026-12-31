@@ -108,11 +108,13 @@ def _windows_style_candidate(candidate: str) -> str:
 
 
 def _leaves_static_root(path: str) -> bool:
-    """Return True when a path escapes a root-mounted static directory.
+    """Return True when a path escapes a mounted static directory or uses a drive segment.
 
-    Starlette resolves ``../<site-folder>/public/...`` back into the static
-    directory when the app mounts files at ``/``. Treating any escaping path as
-    fail-closed public ensures the OFF switch and rate limit still apply.
+    Starlette resolves ``..`` segments relative to any mounted static directory
+    (at ``/`` or another mount address such as ``/files``), so a path such as
+    ``/files/../static/public/x`` can re-enter the static folder and serve a
+    public file. Treating any escaping path as fail-closed public ensures the
+    OFF switch and rate limit still apply.
     """
     decoded = path
     for _ in range(32):
@@ -120,6 +122,13 @@ def _leaves_static_root(path: str) -> bool:
         if nxt == decoded:
             break
         decoded = nxt
+    segments = decoded.replace("\\", "/").split("/")
+    if any(
+        (seg.startswith("..") and not seg.rstrip(" ."))
+        or re.match(r"[A-Za-z]:", seg)
+        for seg in segments
+    ):
+        return True
     for candidate in (path, decoded):
         # ASGI paths are relative to the mounted static directory once the
         # leading slash is removed, so evaluate them as relative paths.
