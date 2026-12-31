@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
+import random
 import re
 import socket
 import threading
 import time
+import urllib.parse
 from pathlib import Path
 from typing import Any
 
@@ -821,6 +824,16 @@ def test_public_off_switch_matches_openapi_allowlist_including_templates_prefixe
     assert matches_public_path("/API/V1/PUBLIC/x", **kw) is True
     assert matches_public_path("/api/v1/public./x", **kw) is True
     assert matches_public_path("/api/v1/public%20/x", **kw) is True
+    # Windows-style comparison also applies when the route entry itself has mixed case.
+    cap_kw = {
+        "allowed_exact": ("/health",),
+        "allowed_prefixes": ("/Public/",),
+        "denied_prefixes": ("/api/staff",),
+    }
+    assert matches_public_path("/public/x", **cap_kw) is True
+    assert matches_public_path("/PUBLIC/x", **cap_kw) is True
+    assert matches_public_path("/public::$INDEX_ALLOCATION/x", **cap_kw) is True
+    assert matches_public_path("/%20/public/x", **cap_kw) is True
 
 
 def test_rate_limiter_does_not_reset_blocked_client_under_key_pressure() -> None:
@@ -1052,6 +1065,10 @@ def test_public_off_switch_blocks_semicolon_and_double_encoded_static_paths(tmp_
         assert _raw_get(port, "/api/staff/../../public/budget.txt")[0] == 200
         assert _raw_get(port, "/api/v1/agent/../../../public/budget.txt")[0] == 200
         assert _raw_get(port, "/api/admin/%2e%2e/%2e%2e/public/budget.txt")[0] == 200
+        assert _raw_get(port, "/z/../public/;a/../budget.txt")[0] == 200
+        assert _raw_get(port, "/z/../public/%252e%252e/../budget.txt")[0] == 200
+        assert _raw_get(port, "/api/staff/../../public/;a/../budget.txt")[0] == 200
+        assert _raw_get(port, "/./public/;/../budget.txt")[0] == 200
         assert _raw_get(port, "/m/5")[0] == 200
         assert _raw_get(port, "/m/a%5Cb")[0] == 200
         assert _raw_get(port, "/m/%0A")[0] == 200
@@ -1074,6 +1091,12 @@ def test_public_off_switch_blocks_semicolon_and_double_encoded_static_paths(tmp_
             "/api/staff/../../public/budget.txt",
             "/api/v1/agent/../../../public/budget.txt",
             "/api/admin/%2e%2e/%2e%2e/public/budget.txt",
+            "/z/../public/;a/../budget.txt",
+            "/z/../public/%252e%252e/../budget.txt",
+            "/api/staff/../../public/;a/../budget.txt",
+            "/./public/;/../budget.txt",
+            "/%20/public/budget.txt",
+            "/public::$INDEX_ALLOCATION/budget.txt",
             "/PUBLIC/budget.txt",
             "/public./budget.txt",
             "/public%20/budget.txt",
@@ -1170,6 +1193,10 @@ def test_public_rate_limit_cannot_be_bypassed_with_encoded_static_paths(tmp_path
             "/api/staff/../../public/file.txt",
             "/api/v1/agent/../../../public/file.txt",
             "/api/admin/%2e%2e/%2e%2e/public/file.txt",
+            "/z/../public/;a/../file.txt",
+            "/./public/;/../file.txt",
+            "/%20/public/file.txt",
+            "/public::$INDEX_ALLOCATION/file.txt",
             "/PUBLIC/file.txt",
             "/public./file.txt",
             "/public%20/file.txt",
@@ -1183,6 +1210,62 @@ def test_public_rate_limit_cannot_be_bypassed_with_encoded_static_paths(tmp_path
     finally:
         server.should_exit = True
         thread.join(timeout=5)
+
+
+def test_public_matcher_blocks_paths_staticfiles_resolves_to_public_file(tmp_path: Path) -> None:
+    from fastapi.staticfiles import StaticFiles
+
+    from townlight_core.agent_ready.openapi import matches_public_path
+
+    root_dir = tmp_path / "root-static"
+    (root_dir / "public").mkdir(parents=True)
+    target = root_dir / "public" / "budget.txt"
+    target.write_text("public budget\n", encoding="utf-8")
+    sf = StaticFiles(directory=str(root_dir))
+    kw = {
+        "allowed_exact": ("/health",),
+        "allowed_prefixes": ("/public/",),
+        "denied_prefixes": ("/api/staff", "/api/admin", "/api/v1/agent"),
+    }
+    explicit = [
+        "/public/budget.txt",
+        "/z/../public/;a/../budget.txt",
+        "/z/../public/%252e%252e/../budget.txt",
+        "/api/staff/../../public/;a/../budget.txt",
+        "/./public/;/../budget.txt",
+        "/%20/public/budget.txt",
+        "/PUBLIC/budget.txt",
+        "/public./budget.txt",
+        "/public%20/budget.txt",
+        "/public::$INDEX_ALLOCATION/budget.txt",
+        "/z/../public/.. /budget.txt",
+    ]
+    pool = [
+        "z", "..", ".. ", ".", "public", "PUBLIC", "Public", "public.", "public ",
+        "public::$INDEX_ALLOCATION", ";a", ";", "%2e%2e", "%252e%252e", "%20",
+        "api", "staff", "admin",
+    ]
+    rng = random.Random(20261231)
+    generated = [
+        "/" + "/".join(rng.choice(pool) for _ in range(rng.randint(1, 6)))
+        for _ in range(1500)
+    ]
+    checked = 0
+    for raw in [*explicit, *generated]:
+        decoded = urllib.parse.unquote(raw)
+        rel = sf.get_path({"path": decoded, "root_path": ""})
+        try:
+            full, stat = sf.lookup_path(rel)
+        except (OSError, ValueError):
+            full, stat = "", None
+        if stat is None:
+            continue
+        if os.path.normcase(os.path.realpath(full)) != os.path.normcase(os.path.realpath(target)):
+            continue
+        checked += 1
+        assert matches_public_path(decoded, **kw) is True, f"StaticFiles resolved {raw!r} -> {full!r}"
+        assert matches_public_path(raw, **kw) is True, f"raw {raw!r}"
+    assert checked >= 5
 
 
 def test_public_openapi_publishes_path_converter_routes(tmp_path: Path) -> None:

@@ -99,8 +99,11 @@ def _strip_path_converters(pattern: str) -> str:
 
 
 def _windows_style_candidate(candidate: str) -> str:
-    """Lowercase and strip trailing dots/spaces per segment (Windows path normalization)."""
-    return "/".join(seg.lower().rstrip(" .") for seg in candidate.split("/"))
+    """Lowercase, strip ADS suffixes and trailing dots/spaces per segment (Windows normalization)."""
+    joined = "/".join(seg.split(":", 1)[0].lower().rstrip(" .") for seg in candidate.split("/"))
+    if not joined.startswith("/"):
+        joined = "/" + joined
+    return _normalize_route_pattern(posixpath.normpath(joined))
 
 
 def _public_path_candidates(path: str, root_path: str | None) -> list[str]:
@@ -108,9 +111,13 @@ def _public_path_candidates(path: str, root_path: str | None) -> list[str]:
     for raw in (path, _strip_root_prefix(path, root_path)):
         if raw not in candidates:
             candidates.append(raw)
+    slash_path = path.replace("\\", "/")
+    preserve_segments = _normalize_path_preserve_segments(path)
     bases = [
-        path.replace("\\", "/"),
-        _normalize_path_preserve_segments(path),
+        slash_path,
+        posixpath.normpath(slash_path),
+        preserve_segments,
+        posixpath.normpath(preserve_segments),
         _normalize_path(path),
     ]
     for base in bases:
@@ -158,28 +165,39 @@ def _matches_allowed_path(
     allowed_exact: Sequence[str],
     allowed_prefixes: Sequence[str],
 ) -> bool:
+    win_norm = _windows_style_candidate(norm)
     for exact in allowed_exact:
         pat = _normalize_route_pattern(exact)
         if "{" in pat:
             if _compile_template_regex(pat, False).match(norm):
+                return True
+            if _compile_template_regex(pat.lower(), False).match(win_norm):
                 return True
         else:
             trimmed = _normalize_path(pat).rstrip("/")
             if not trimmed:
                 if norm == "/":
                     return True
-            elif norm == trimmed:
+            elif norm == trimmed or win_norm == _windows_style_candidate(trimmed):
                 return True
     for pref in allowed_prefixes:
         pat = _normalize_route_pattern(pref)
         if "{" in pat:
             if _compile_template_regex(pat, True).match(norm):
                 return True
+            if _compile_template_regex(pat.lower(), True).match(win_norm):
+                return True
         else:
             trimmed = _normalize_path(pat).rstrip("/")
             if not trimmed:
                 return True
-            if norm == trimmed or norm.startswith(trimmed + "/"):
+            win_trimmed = _windows_style_candidate(trimmed)
+            if (
+                norm == trimmed
+                or norm.startswith(trimmed + "/")
+                or win_norm == win_trimmed
+                or win_norm.startswith(win_trimmed + "/")
+            ):
                 return True
     return False
 
@@ -198,16 +216,16 @@ def matches_public_path(
     templates); slash-ending prefix entries match the base path and subpaths.
     ``root_path`` prefixes are stripped so mounted apps and path-prefixed
     deployments cannot bypass the public policy switch. Denied prefixes are
-    checked per candidate (raw, decoded, normalized, and Windows-normalized
-    forms) rather than short-circuiting the whole path, so a private-looking
-    prefix that normalizes to a public file (for example
+    checked per candidate (raw, POSIX-normalized, decoded, normalized, and
+    Windows-normalized forms) rather than short-circuiting the whole path, so a
+    private-looking prefix that normalizes to a public file (for example
     ``/api/staff/../../public/file.txt``) still enforces the public OFF switch
     and rate limit while genuinely private paths remain denied. Raw paths are
     matched literally (without stripping whitespace or rewriting backslashes)
     in addition to decoded/normalized candidates so odd characters inside
     ``{param}`` routes cannot skip policy checks. Windows-style spellings
-    (case-insensitive segments with trailing dots/spaces) are also checked
-    fail-closed.
+    (case-insensitive segments, ADS suffixes, and trailing dots/spaces) are also
+    checked fail-closed against lowercase route entries.
     """
     candidates = _public_path_candidates(path, root_path)
     for candidate in candidates:
