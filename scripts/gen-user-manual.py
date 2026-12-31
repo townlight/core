@@ -411,7 +411,7 @@ def _find_pandoc() -> str | None:
         return found
     for candidate in (
         Path(os.environ.get("LOCALAPPDATA", "")) / "Pandoc" / "pandoc.exe",
-        Path(r"C:\Users\scott\scoop\shims\pandoc.exe"),
+        Path.home() / "scoop" / "shims" / "pandoc.exe",
     ):
         if candidate.is_file():
             return str(candidate)

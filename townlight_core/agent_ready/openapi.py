@@ -24,6 +24,7 @@ DEFAULT_PRIVATE_PREFIXES = (
 )
 
 _TEMPLATE_PART_RE = re.compile(r"\{([^{}]+)\}")
+_PATH_CONVERTER_RE = re.compile(r"\{([^{}:]+):[^{}]+\}")
 
 
 def _normalize_path(raw: str) -> str:
@@ -87,6 +88,16 @@ def _strip_root_prefix(candidate: str, root_path: str | None) -> str:
     return candidate
 
 
+def strip_root_prefix(path: str, root_path: str | None) -> str:
+    """Strip an ASGI ``root_path`` prefix literally without decoding or collapsing segments."""
+    return _strip_root_prefix(path, root_path)
+
+
+def _strip_path_converters(pattern: str) -> str:
+    """Normalize FastAPI ``{name:path}`` templates to OpenAPI's ``{name}`` form."""
+    return _PATH_CONVERTER_RE.sub(r"{\1}", pattern)
+
+
 def _public_path_candidates(path: str, root_path: str | None) -> list[str]:
     bases = [
         path.replace("\\", "/"),
@@ -100,19 +111,6 @@ def _public_path_candidates(path: str, root_path: str | None) -> list[str]:
             if normalized not in candidates:
                 candidates.append(normalized)
     return candidates
-
-
-def strip_root_path(path: str, root_path: str | None) -> str:
-    """Return the normalized app-relative path after stripping an ASGI root_path."""
-    norm = _normalize_path(path)
-    if root_path:
-        rp = _normalize_route_pattern(root_path).rstrip("/")
-        if rp:
-            if norm == rp:
-                return "/"
-            if norm.startswith(rp + "/"):
-                return norm[len(rp) :]
-    return norm
 
 
 @functools.lru_cache(maxsize=256)
@@ -188,14 +186,18 @@ def matches_public_path(
     Non-slash exact entries match only that exact path (including ``{param}``
     templates); slash-ending prefix entries match the base path and subpaths.
     ``root_path`` prefixes are stripped so mounted apps and path-prefixed
-    deployments cannot bypass the public policy switch. Both the raw path and
-    decoded/normalized forms are checked so encoded or semicolon-smuggled paths
+    deployments cannot bypass the public policy switch. Denied prefixes are
+    checked only against the original request path (minus ``root_path``) so a
+    normalized candidate containing a private-looking segment cannot disable
+    enforcement for a raw path beginning with a public prefix (which downstream
+    static mounts may still serve). All decoded/normalized candidates are
+    checked for allowed public matches so encoded or semicolon-smuggled paths
     handled differently by downstream static mounts cannot skip policy checks.
     """
+    original = _strip_root_prefix(path, root_path)
+    if _is_denied_path(_normalize_route_pattern(original), denied_prefixes):
+        return False
     candidates = _public_path_candidates(path, root_path)
-    for candidate in candidates:
-        if _is_denied_path(candidate, denied_prefixes):
-            return False
     for candidate in candidates:
         if _matches_allowed_path(candidate, allowed_exact, allowed_prefixes):
             return True
@@ -214,7 +216,7 @@ def _matches_openapi_path(
     if _is_denied_path(norm, denied_prefixes):
         return False
     for exact in allowed_exact:
-        pat = _normalize_route_pattern(exact)
+        pat = _strip_path_converters(_normalize_route_pattern(exact))
         if "{" in pat:
             if norm == pat:
                 return True
@@ -226,7 +228,7 @@ def _matches_openapi_path(
             elif norm == trimmed:
                 return True
     for pref in allowed_prefixes:
-        pat = _normalize_route_pattern(pref)
+        pat = _strip_path_converters(_normalize_route_pattern(pref))
         if "{" in pat:
             base = pat.rstrip("/")
             if norm == base or norm.startswith(pat):

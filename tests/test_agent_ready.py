@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import re
 import socket
@@ -803,7 +804,13 @@ def test_public_off_switch_matches_openapi_allowlist_including_templates_prefixe
     assert matches_public_path("/m/5/edit", **kw) is False
     assert matches_public_path("/records/staff/edit", **kw) is False
     assert matches_public_path("/api/v1/agent/policy", **kw) is False
-    assert matches_public_path("/api/v1/public/../agent/policy", **kw) is False
+    # Denied prefixes are evaluated only against the original request path (minus root_path),
+    # so a normalized candidate containing a private segment cannot disable enforcement for a
+    # raw path beginning with a public prefix (which downstream static mounts may still serve).
+    assert matches_public_path("/api/v1/public/../agent/policy", **kw) is True
+    assert matches_public_path("/api/v1/public/%2e%2e%2fapi%2fstaff%2fx/../file.txt", **kw) is True
+    assert matches_public_path("/core/api/v1/public/../agent/policy", root_path="/core", **kw) is True
+    assert matches_public_path("/core/api/v1/agent/policy", root_path="/core", **kw) is False
 
 
 def test_rate_limiter_does_not_reset_blocked_client_under_key_pressure() -> None:
@@ -929,6 +936,42 @@ def test_windows_socket_reuse_50_loops(tmp_path: Path) -> None:
         thread.join(timeout=5)
 
 
+def _start_uvicorn(app: FastAPI) -> tuple[uvicorn.Server, threading.Thread, int]:
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error")
+    server = uvicorn.Server(config)
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.time() + 10
+    while time.time() < deadline:
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=1.0)
+            conn.request("GET", "/health")
+            resp = conn.getresponse()
+            resp.read()
+            conn.close()
+            if resp.status == 200:
+                break
+        except OSError:
+            time.sleep(0.05)
+    return server, thread, port
+
+
+def _raw_get(port: int, path: str) -> tuple[int, dict[str, str], str]:
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5.0)
+    try:
+        conn.request("GET", path)
+        resp = conn.getresponse()
+        body = resp.read().decode("utf-8", errors="replace")
+        headers = {k.lower(): v for k, v in resp.getheaders()}
+        return resp.status, headers, body
+    finally:
+        conn.close()
+
+
 def test_public_off_switch_blocks_semicolon_and_double_encoded_static_paths(tmp_path: Path) -> None:
     from fastapi.staticfiles import StaticFiles
 
@@ -946,10 +989,15 @@ def test_public_off_switch_blocks_semicolon_and_double_encoded_static_paths(tmp_
 
     app.mount("/public", StaticFiles(directory=str(static_dir)), name="public-static")
     app.mount("/api/v1/public", StaticFiles(directory=str(static_dir)), name="api-public-static")
+    app.mount("/api/v1/public/files", StaticFiles(directory=str(static_dir)), name="api-public-files-static")
 
     @app.get("/health")
     def health() -> dict[str, Any]:
         return {"ok": True}
+
+    @app.get("/files/{p:path}")
+    def files(p: str) -> dict[str, Any]:
+        return {"path": p}
 
     mount_agent_ready(
         app,
@@ -958,38 +1006,208 @@ def test_public_off_switch_blocks_semicolon_and_double_encoded_static_paths(tmp_
         summary="Static path bypass regression test.",
         store=store,
         require_operator=require_operator,
-        public_routes=("/health", "/public/", "/api/v1/public/"),
+        public_routes=("/health", "/public/", "/api/v1/public/", "/files/{p:path}"),
     )
     client = TestClient(app)
     op = {"X-Operator": "clerk-1"}
 
-    assert client.get("/public/file.txt").status_code == 200
-    assert client.put("/api/v1/agent/policy", headers=op, json={"public_agents_enabled": False}).status_code == 200
+    # Send raw paths over a real HTTP socket because TestClient/httpx normalizes trick paths
+    # before they reach ASGI middleware.
+    server, thread, port = _start_uvicorn(app)
+    try:
+        assert _raw_get(port, "/public/file.txt")[0] == 200
+        assert client.put("/api/v1/agent/policy", headers=op, json={"public_agents_enabled": False}).status_code == 200
 
-    bypass_paths = (
-        "/public/file.txt",
-        "/public/..;/../file.txt",
-        "/public/%252e%252e/../file.txt",
-        "/%70ublic/..;/../file.txt",
-        "/api/v1/public/file.txt",
-        "/api/v1/public/..;/../file.txt",
-        "/api/v1/public/%252e%252e/../file.txt",
-    )
-    for path in bypass_paths:
-        resp = client.get(path)
-        assert resp.status_code == 403, f"{path} returned {resp.status_code}"
-        assert resp.json()["error"]["code"] == "public_agents_disabled"
+        bypass_paths = (
+            "/public/file.txt",
+            "/public/..;/../file.txt",
+            "/public/%252e%252e/../file.txt",
+            "/%70ublic/..;/../file.txt",
+            "/api/v1/public/file.txt",
+            "/api/v1/public/..;/../file.txt",
+            "/api/v1/public/%252e%252e/../file.txt",
+            "/public/%252e%252e%252fapi%252fstaff%252fx/../file.txt",
+            "/api/v1/public/files/%252e%252e%252f%252e%252e%252fagent%252fx/../file.txt",
+            "/files/..;/health",
+        )
+        for path in bypass_paths:
+            status, _, body = _raw_get(port, path)
+            assert status == 403, f"{path} returned {status} ({body[:120]})"
+            assert json.loads(body)["error"]["code"] == "public_agents_disabled"
+        assert _raw_get(port, "/health")[0] == 200
+    finally:
+        server.should_exit = True
+        thread.join(timeout=5)
 
     kw = {
         "allowed_exact": ("/health",),
-        "allowed_prefixes": ("/public/", "/api/v1/public/"),
-        "denied_prefixes": ("/api/v1/agent",),
+        "allowed_prefixes": ("/public/", "/api/v1/public/", "/files/{p:path}"),
+        "denied_prefixes": ("/api/staff", "/api/v1/agent"),
     }
     from townlight_core.agent_ready.openapi import matches_public_path
 
     for path in bypass_paths:
         assert matches_public_path(path, **kw) is True, path
     assert matches_public_path("/core/public/..;/../file.txt", root_path="/core", **kw) is True
+    assert matches_public_path("/public/%2e%2e%2fapi%2fstaff%2fx/../file.txt", **kw) is True
+    assert matches_public_path("/core/public/%2e%2e%2fapi%2fstaff%2fx/../file.txt", root_path="/core", **kw) is True
+    assert matches_public_path("/api/v1/agent/policy", **kw) is False
+
+
+def test_public_rate_limit_cannot_be_bypassed_with_encoded_static_paths(tmp_path: Path) -> None:
+    from fastapi.staticfiles import StaticFiles
+
+    static_dir = tmp_path / "static"
+    static_dir.mkdir()
+    (static_dir / "file.txt").write_text("public file\n", encoding="utf-8")
+
+    app = FastAPI(title="Static Rate Limit Module", version="1.0.0")
+    store = AgentAccessStore(
+        tmp_path / "agent-access.json",
+        valid_scopes=("read",),
+        default_policy=AgentAccessPolicy(rate_limit_per_minute=1),
+    )
+
+    def require_operator(x_operator: str | None = Header(default=None)) -> str:
+        if x_operator != "clerk-1":
+            raise HTTPException(status_code=401)
+        return x_operator
+
+    app.mount("/public", StaticFiles(directory=str(static_dir)), name="public-static")
+    app.mount("/api/v1/public", StaticFiles(directory=str(static_dir)), name="api-public-static")
+
+    @app.get("/health")
+    def health() -> dict[str, Any]:
+        return {"ok": True}
+
+    @app.get("/files/{p:path}")
+    def files(p: str) -> dict[str, Any]:
+        return {"path": p}
+
+    mount_agent_ready(
+        app,
+        product_name="Static Rate Limit",
+        version="1.0.0",
+        summary="Static path rate limit regression test.",
+        store=store,
+        require_operator=require_operator,
+        public_routes=("/health", "/public/", "/api/v1/public/", "/files/{p:path}"),
+    )
+    server, thread, port = _start_uvicorn(app)
+    try:
+        # First raw trick request is allowed while under the 1/minute limit.
+        assert _raw_get(port, "/public/%252e%252e%252fapi%252fstaff%252fx/../file.txt")[0] == 200
+        # Second trick request is rate limited with Retry-After.
+        status, headers, body = _raw_get(port, "/api/v1/public/files/%252e%252e%252f%252e%252e%252fagent%252fx/../file.txt")
+        assert status == 429
+        assert int(headers["retry-after"]) >= 1
+        assert json.loads(body)["error"]["code"] == "public_rate_limited"
+        # A different trick path is still rate limited.
+        assert _raw_get(port, "/files/..;/health")[0] == 429
+        # /health stays exempt.
+        assert _raw_get(port, "/health")[0] == 200
+    finally:
+        server.should_exit = True
+        thread.join(timeout=5)
+
+
+def test_public_openapi_publishes_path_converter_routes(tmp_path: Path) -> None:
+    app = FastAPI(title="Path Converter Module", version="1.0.0")
+    store = AgentAccessStore(tmp_path / "agent-access.json", valid_scopes=("read",))
+
+    def require_operator(x_operator: str | None = Header(default=None)) -> str:
+        if x_operator != "clerk-1":
+            raise HTTPException(status_code=401)
+        return x_operator
+
+    @app.get("/files/{p:path}")
+    def files(p: str) -> dict[str, Any]:
+        return {"path": p}
+
+    @app.get("/health")
+    def health() -> dict[str, Any]:
+        return {"ok": True}
+
+    mount_agent_ready(
+        app,
+        product_name="Path Converter",
+        version="1.0.0",
+        summary="OpenAPI path converter template test.",
+        store=store,
+        require_operator=require_operator,
+        public_routes=("/health", "/files/{p:path}"),
+    )
+    client = TestClient(app)
+    openapi = client.get("/api/v1/public/openapi.json").json()
+    assert "/files/{p}" in openapi["paths"]
+    assert "/health" in openapi["paths"]
+
+
+def test_mcp_malformed_jsonrpc_inputs_never_500(tmp_path: Path) -> None:
+    app, _ = _make_app(tmp_path)
+    client = TestClient(app)
+    op = {"X-Operator": "clerk-1"}
+    assert client.put(
+        "/api/v1/agent/policy",
+        headers=op,
+        json={"delegated_agents_enabled": True},
+    ).status_code == 200
+    created = client.post(
+        "/api/v1/agent/tokens",
+        headers=op,
+        json={"name": "mcp-hardening", "scopes": ["read"], "ttl_seconds": 3600},
+    )
+    assert created.status_code == 201
+    bearer = created.json()["bearer_token"]
+    auth = {"Authorization": f"Bearer {bearer}"}
+
+    # Non-finite JSON-RPC id (Python json accepts NaN) must not 500 in JSONResponse.
+    resp = client.post(
+        "/api/v1/agent/mcp",
+        headers={**auth, "Content-Type": "application/json"},
+        content=b'{"jsonrpc":"2.0","id":NaN,"method":"ping"}',
+    )
+    assert resp.status_code == 200
+    assert resp.json()["error"]["code"] == -32600
+
+    # Lone surrogate in a tool name must not crash audit persistence or JSON-RPC errors.
+    resp = client.post(
+        "/api/v1/agent/mcp",
+        headers={**auth, "Content-Type": "application/json"},
+        content=b'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"\\ud800"}}',
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["error"]["code"] == -32602
+    assert body["error"]["message"] == "Unknown tool: ?"
+
+    # Deeply nested JSON-RPC id (container) must not be echoed into JSONResponse and 500.
+    nested_id = b'{"jsonrpc":"2.0","id":' + b"[" * 2000 + b"]" * 2000 + b',"method":"ping"}'
+    resp = client.post(
+        "/api/v1/agent/mcp",
+        headers={**auth, "Content-Type": "application/json"},
+        content=nested_id,
+    )
+    assert resp.status_code == 200
+    assert resp.json()["error"]["code"] == -32600
+    assert resp.json()["id"] is None
+
+    # Deeply nested JSON body must return a JSON-RPC parse error, not a 500.
+    deep = b'{"jsonrpc":"2.0","id":1,"method":"ping","x":' + b"[" * 20000 + b"]" * 20000 + b"}"
+    resp = client.post(
+        "/api/v1/agent/mcp",
+        headers={**auth, "Content-Type": "application/json"},
+        content=deep,
+    )
+    assert resp.status_code == 400
+    assert resp.json()["error"]["code"] == -32700
+
+    audit = client.get("/api/v1/agent/audit", headers=op)
+    assert audit.status_code == 200
+    targets = [entry["path_or_tool"] for entry in audit.json()["entries"]]
+    assert "mcp:tool:?" in targets
+    assert "mcp:invalid_json" in targets
+    assert "mcp:invalid_request" in targets
 
 
 def test_public_root_route_slash_is_enforced_as_exact(tmp_path: Path) -> None:

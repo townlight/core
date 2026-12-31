@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Callable, Sequence
 from dataclasses import asdict
 from typing import Any
@@ -18,7 +19,7 @@ from townlight_core.agent_ready.openapi import (
     DEFAULT_PUBLIC_PREFIXES,
     build_public_openapi,
     matches_public_path,
-    strip_root_path,
+    strip_root_prefix,
 )
 from townlight_core.agent_ready.policy import (
     SlidingWindowRateLimiter,
@@ -114,6 +115,25 @@ def _mcp_ok(rpc_id: Any, result: dict[str, Any]) -> dict[str, Any]:
     return {"jsonrpc": "2.0", "id": rpc_id, "result": result}
 
 
+def _sanitize_label(value: Any, limit: int = 80) -> str:
+    """Return a UTF-8-safe, bounded label for audit entries and JSON-RPC errors."""
+    text = value if isinstance(value, str) else str(value)
+    cleaned = text.encode("utf-8", errors="replace").decode("utf-8")
+    return cleaned[:limit]
+
+
+def _valid_rpc_id(value: Any) -> bool:
+    if value is None or isinstance(value, str):
+        return True
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, int):
+        return True
+    if isinstance(value, float):
+        return math.isfinite(value)
+    return False
+
+
 def mount_agent_ready(
     app: FastAPI,
     *,
@@ -202,7 +222,7 @@ def mount_agent_ready(
         async def _agent_public_policy_middleware(request: Request, call_next: Any) -> Any:
             raw_path = request.scope.get("path") or request.url.path
             root_path = request.scope.get("root_path") or ""
-            app_path = strip_root_path(raw_path, root_path)
+            app_path = strip_root_prefix(raw_path, root_path)
             if app_path == "/api/v1/agent" or app_path.startswith("/api/v1/agent/") or app_path in PUBLIC_DISCOVERY_SELF_HANDLED:
                 return await call_next(request)
             if matches_public_path(
@@ -411,21 +431,30 @@ def mount_agent_ready(
 
         try:
             payload = await request.json()
-        except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+        except (json.JSONDecodeError, UnicodeDecodeError, ValueError, RecursionError):
             await _audit("mcp:invalid_json", "parse_error", 400)
             return JSONResponse(status_code=400, content=_mcp_error(None, -32700, "Invalid JSON."))
         if not isinstance(payload, dict) or payload.get("jsonrpc") != "2.0":
+            raw_id = payload.get("id") if isinstance(payload, dict) else None
+            safe_id = raw_id if _valid_rpc_id(raw_id) else None
             await _audit("mcp:invalid_request", "invalid_request", 200)
             return JSONResponse(
                 status_code=200,
-                content=_mcp_error(payload.get("id") if isinstance(payload, dict) else None, -32600, "Invalid JSON-RPC 2.0 request."),
+                content=_mcp_error(safe_id, -32600, "Invalid JSON-RPC 2.0 request."),
             )
 
         method = payload.get("method")
         has_id = "id" in payload
         rpc_id = payload.get("id")
+        if not _valid_rpc_id(rpc_id):
+            await _audit("mcp:invalid_request", "invalid_request", 200)
+            return JSONResponse(
+                status_code=200,
+                content=_mcp_error(None, -32600, "Invalid JSON-RPC 2.0 request."),
+            )
+        safe_method = _sanitize_label(method, 80)
         if isinstance(method, str) and method.startswith("notifications/") and not has_id:
-            await _audit(f"mcp:{method}", "ok", 202)
+            await _audit(f"mcp:{safe_method}", "ok", 202)
             return Response(status_code=202)
         if method == "initialize":
             await _audit("mcp:initialize", "ok", 200)
@@ -465,12 +494,13 @@ def mount_agent_ready(
             params = payload.get("params") or {}
             tool_name = params.get("name") if isinstance(params, dict) else None
             spec = tools.get(tool_name) if isinstance(tool_name, str) else None
+            safe_tool_name = _sanitize_label(tool_name, 80)
             if spec is None:
-                await _audit(f"mcp:tool:{tool_name}", "unknown_tool", 200)
-                return JSONResponse(status_code=200, content=_mcp_error(rpc_id, -32602, f"Unknown tool: {tool_name}"))
+                await _audit(f"mcp:tool:{safe_tool_name}", "unknown_tool", 200)
+                return JSONResponse(status_code=200, content=_mcp_error(rpc_id, -32602, f"Unknown tool: {safe_tool_name}"))
             required_scope, _, handler = spec
             if required_scope not in auth_result.scopes:
-                await _audit(f"mcp:tool:{tool_name}", "forbidden_scope", 200)
+                await _audit(f"mcp:tool:{safe_tool_name}", "forbidden_scope", 200)
                 return JSONResponse(
                     status_code=200,
                     content=_mcp_ok(
@@ -485,7 +515,7 @@ def mount_agent_ready(
                 data = await run_in_threadpool(handler)
                 encoded_data = json.dumps(data)
             except Exception as exc:  # noqa: BLE001 — arbitrary tool callbacks may raise any error
-                await _audit(f"mcp:tool:{tool_name}", "tool_error", 200)
+                await _audit(f"mcp:tool:{safe_tool_name}", "tool_error", 200)
                 return JSONResponse(
                     status_code=200,
                     content=_mcp_ok(
@@ -496,7 +526,7 @@ def mount_agent_ready(
                         },
                     ),
                 )
-            await _audit(f"mcp:tool:{tool_name}", "ok", 200)
+            await _audit(f"mcp:tool:{safe_tool_name}", "ok", 200)
             return JSONResponse(
                 status_code=200,
                 content=_mcp_ok(
@@ -507,5 +537,5 @@ def mount_agent_ready(
                     },
                 ),
             )
-        await _audit(f"mcp:{method}", "method_not_found", 200)
-        return JSONResponse(status_code=200, content=_mcp_error(rpc_id, -32601, f"Method not found: {method}"))
+        await _audit(f"mcp:{safe_method}", "method_not_found", 200)
+        return JSONResponse(status_code=200, content=_mcp_error(rpc_id, -32601, f"Method not found: {safe_method}"))

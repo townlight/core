@@ -6,7 +6,7 @@ discovery, policy toggles, filtered public OpenAPI, scoped Bearer MCP, and
 human-only gates.
 """
 
-from townlight_core.agent_ready.openapi import build_public_openapi
+from townlight_core.agent_ready.openapi import build_public_openapi, matches_public_path
 from townlight_core.agent_ready.policy import (
     DEFAULT_RATE_LIMIT_PER_MINUTE,
     MAX_RATE_LIMIT_PER_MINUTE,
@@ -60,6 +60,7 @@ __all__ = [
     "build_public_openapi",
     "env_flag",
     "load_policy_from_env",
+    "matches_public_path",
     "mount_agent_ready",
     "render_content_signal",
     "render_llms_txt",
