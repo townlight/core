@@ -614,6 +614,260 @@ def test_mcp_rate_limited_and_notifications_audited_with_path_or_tool(tmp_path: 
     limited_entry = next(e for e in entries if e["path_or_tool"] == "mcp:rate_limited")
     assert limited_entry["status_code"] == 429
     assert limited_entry["outcome"] == "rate_limited"
+    assert audit["rejected_summary"]["rate_limited_429"] == 1
+
+
+def test_rate_limited_pings_cannot_evict_tool_audit_records(tmp_path: Path) -> None:
+    app, _ = _make_app(tmp_path)
+    client = TestClient(app)
+    op = {"X-Operator": "clerk-1"}
+
+    assert (
+        client.put(
+            "/api/v1/agent/policy",
+            headers=op,
+            json={"delegated_agents_enabled": True, "rate_limit_per_minute": 2},
+        ).status_code
+        == 200
+    )
+    created = client.post(
+        "/api/v1/agent/tokens",
+        headers=op,
+        json={"name": "flooder", "scopes": ["read"]},
+    )
+    assert created.status_code == 201
+    bearer = created.json()["bearer_token"]
+    agent_h = {"Authorization": f"Bearer {bearer}"}
+
+    # First call consumes 1 of 2 allowed requests and records a tool-read audit entry.
+    tool_resp = client.post(
+        "/api/v1/agent/mcp",
+        headers=agent_h,
+        json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "module_health"}},
+    )
+    assert tool_resp.status_code == 200
+    assert tool_resp.json()["result"]["isError"] is False
+
+    # Next ping consumes the 2nd allowed request; the remaining 319 pings are rate-limited.
+    pings_200 = 0
+    pings_429 = 0
+    for i in range(320):
+        resp = client.post(
+            "/api/v1/agent/mcp",
+            headers=agent_h,
+            json={"jsonrpc": "2.0", "id": 100 + i, "method": "ping"},
+        )
+        if resp.status_code == 200:
+            pings_200 += 1
+        elif resp.status_code == 429:
+            assert "retry-after" in resp.headers
+            assert resp.json()["error"]["code"] == "agent_rate_limited"
+            pings_429 += 1
+        else:
+            raise AssertionError(f"Unexpected status {resp.status_code}")
+    assert pings_200 == 1
+    assert pings_429 == 319
+
+    audit = client.get("/api/v1/agent/audit", headers=op).json()
+    entries = audit["entries"]
+    targets = [e["path_or_tool"] for e in entries]
+    assert "mcp:tool:module_health" in targets
+    # Rate-limited calls are deduped to at most one persisted entry per token per 60s window.
+    assert targets.count("mcp:rate_limited") == 1
+    assert len(entries) == 2
+    assert audit["ping_count"] == 1
+    assert audit["rejected_summary"]["rate_limited_429"] == 319
+
+    # A second token gets its own single deduped mcp:rate_limited entry.
+    created2 = client.post(
+        "/api/v1/agent/tokens",
+        headers=op,
+        json={"name": "flooder-2", "scopes": ["read"]},
+    )
+    assert created2.status_code == 201
+    agent_h2 = {"Authorization": f"Bearer {created2.json()['bearer_token']}"}
+    for i in range(3):
+        resp = client.post(
+            "/api/v1/agent/mcp",
+            headers=agent_h2,
+            json={"jsonrpc": "2.0", "id": i, "method": "ping"},
+        )
+        assert resp.status_code in (200, 429)
+    audit2 = client.get("/api/v1/agent/audit", headers=op).json()
+    targets2 = [e["path_or_tool"] for e in audit2["entries"]]
+    assert "mcp:tool:module_health" in targets2
+    assert targets2.count("mcp:rate_limited") == 2
+    assert audit2["rejected_summary"]["rate_limited_429"] == 320
+
+
+def test_public_off_switch_matches_openapi_allowlist_including_templates_prefixes_and_root_path(
+    tmp_path: Path,
+) -> None:
+    from townlight_core.agent_ready.openapi import matches_public_path
+
+    app = FastAPI(title="Leak Guard Module", version="1.0.0")
+    store = AgentAccessStore(tmp_path / "agent-access.json", valid_scopes=("read",))
+
+    def require_operator(x_operator: str | None = Header(default=None)) -> str:
+        if x_operator != "clerk-1":
+            raise HTTPException(status_code=401, detail="Operator session required.")
+        return x_operator
+
+    routes = (
+        "/health",
+        "/health/live",
+        "/api/public/x",
+        "/api/v1/public",
+        "/m/{id}",
+        "/records",
+        "/records/staff/edit",
+        "/custom-exact",
+        "/custom-prefix",
+        "/custom-prefix/x",
+        "/custom-prefix-other",
+    )
+    for route in routes:
+        if "{" in route:
+            app.add_api_route(route, lambda id: {"id": id}, methods=["GET"])
+        else:
+            app.add_api_route(route, lambda: {"ok": True}, methods=["GET"])
+
+    mount_agent_ready(
+        app,
+        product_name="Leak Guard",
+        version="1.0.0",
+        summary="Public OFF switch parity test.",
+        store=store,
+        require_operator=require_operator,
+        public_routes=("/health", "/m/{id}", "/records"),
+        openapi_allowed_exact=("/custom-exact",),
+        openapi_allowed_prefixes=("/custom-prefix/",),
+    )
+    client = TestClient(app)
+    op = {"X-Operator": "clerk-1"}
+
+    # Sanity: all routes are reachable while public agents are enabled.
+    for route in ("/health", "/health/live", "/api/public/x", "/api/v1/public", "/m/5", "/records", "/records/staff/edit", "/custom-exact", "/custom-prefix", "/custom-prefix/x", "/custom-prefix-other"):
+        assert client.get(route).status_code == 200, route
+
+    # Turn public live-agent access OFF.
+    assert client.put("/api/v1/agent/policy", headers=op, json={"public_agents_enabled": False}).status_code == 200
+
+    # Every route in the public OpenAPI allowlist (including default prefixes, templates,
+    # openapi_allowed_exact/prefixes, and bare base of slash-ending prefixes) is blocked.
+    for blocked in (
+        "/llms.txt",
+        "/api/v1/public/openapi.json",
+        "/api/public/x",
+        "/api/v1/public",
+        "/m/5",
+        "/records",
+        "/custom-exact",
+        "/custom-prefix",
+        "/custom-prefix/x",
+    ):
+        resp = client.get(blocked)
+        assert resp.status_code == 403, f"{blocked} returned {resp.status_code}"
+        assert resp.json()["error"]["code"] == "public_agents_disabled"
+
+    # Non-slash exact entries do NOT block subpaths; prefix boundary does not over-match;
+    # /health stays available.
+    for allowed in ("/health", "/health/live", "/records/staff/edit", "/custom-prefix-other"):
+        assert client.get(allowed).status_code == 200, allowed
+
+    # Operator controls remain reachable while public agents are off.
+    assert client.get("/api/v1/agent/policy", headers=op).json()["public_agents_enabled"] is False
+
+    # Mounted app / path-prefixed deployment with root_path="/core" cannot bypass the OFF switch.
+    mounted = TestClient(app, root_path="/core")
+    for blocked in ("/core/api/v1/public/x", "/core/api/v1/public", "/core/m/5", "/core/custom-exact", "/core/custom-prefix/x", "/core/records"):
+        resp = mounted.get(blocked)
+        assert resp.status_code == 403, f"{blocked} returned {resp.status_code}"
+        assert resp.json()["error"]["code"] == "public_agents_disabled"
+    assert mounted.get("/core/health").status_code == 200
+    assert mounted.get("/core/health/live").status_code == 200
+    assert mounted.get("/core/records/staff/edit").status_code == 200
+
+    # Direct matcher checks for normalization edge cases (double slash, percent-encoding, backslash).
+    kw = dict(
+        allowed_exact=("/health", "/m/{id}", "/records"),
+        allowed_prefixes=("/api/v1/public/", "/api/public/", "/custom-prefix/"),
+        denied_prefixes=("/api/staff", "/api/admin", "/api/installer", "/api/v1/agent"),
+    )
+    assert matches_public_path("//api/v1/public/x", **kw) is True
+    assert matches_public_path("/%61pi/v1/public/x", **kw) is True
+    assert matches_public_path("/api\\v1\\public\\x", **kw) is True
+    assert matches_public_path("/core/api/v1/public/x", root_path="/core", **kw) is True
+    assert matches_public_path("/core/health", root_path="/core", **kw) is True
+    assert matches_public_path("/m/5", **kw) is True
+    assert matches_public_path("/m/5/edit", **kw) is False
+    assert matches_public_path("/records/staff/edit", **kw) is False
+    assert matches_public_path("/api/v1/agent/policy", **kw) is False
+    assert matches_public_path("/api/v1/public/../agent/policy", **kw) is False
+
+
+def test_rate_limiter_does_not_reset_blocked_client_under_key_pressure() -> None:
+    from townlight_core.agent_ready.policy import SlidingWindowRateLimiter
+
+    limiter = SlidingWindowRateLimiter(limit_per_minute=2, max_keys=2)
+    assert limiter.check("blocked", limit_per_minute=2) == (True, 0)
+    assert limiter.check("blocked", limit_per_minute=2) == (True, 0)
+    allowed, retry_after = limiter.check("blocked", limit_per_minute=2)
+    assert allowed is False
+    assert retry_after >= 1
+
+    # Fill the second slot with a client still under its limit.
+    assert limiter.check("other", limit_per_minute=2) == (True, 0)
+
+    # Key table is full; checking "blocked" again must NOT evict "blocked" and reset it.
+    assert limiter.check("blocked", limit_per_minute=2)[0] is False
+
+    # Inserting a third client evicts the least-recently-used non-blocked client ("other"),
+    # while "blocked" remains rate-limited.
+    assert limiter.check("third", limit_per_minute=2) == (True, 0)
+    assert limiter.check("blocked", limit_per_minute=2)[0] is False
+
+
+def test_enforce_public_policy_false_still_blocks_llms_and_openapi_when_off(tmp_path: Path) -> None:
+    app = FastAPI(title="Policy Flag Module", version="1.0.0")
+    store = AgentAccessStore(tmp_path / "agent-access.json", valid_scopes=("read",))
+
+    def require_operator(x_operator: str | None = Header(default=None)) -> str:
+        if x_operator != "clerk-1":
+            raise HTTPException(status_code=401)
+        return x_operator
+
+    @app.get("/health")
+    def health() -> dict[str, Any]:
+        return {"ok": True}
+
+    @app.get("/api/v1/public/catalog")
+    def catalog() -> dict[str, Any]:
+        return {"items": []}
+
+    mount_agent_ready(
+        app,
+        product_name="Policy Flag",
+        version="1.0.0",
+        summary="Test enforce_public_policy=False.",
+        store=store,
+        require_operator=require_operator,
+        public_routes=("/health", "/api/v1/public/catalog"),
+        enforce_public_policy=False,
+        public_rate_limit=False,
+    )
+    client = TestClient(app)
+    op = {"X-Operator": "clerk-1"}
+    assert client.put("/api/v1/agent/policy", headers=op, json={"public_agents_enabled": False}).status_code == 200
+
+    assert client.get("/llms.txt").status_code == 403
+    assert client.get("/api/v1/public/openapi.json").status_code == 403
+    # Middleware public-route enforcement is disabled, so the configured public route still serves.
+    assert client.get("/api/v1/public/catalog").status_code == 200
+    robots = client.get("/robots.txt")
+    assert robots.status_code == 200
+    assert "Disallow: /" in robots.text
+    assert client.get("/health").status_code == 200
 
 
 def test_legacy_sidecar_target_field_is_still_read(tmp_path: Path) -> None:

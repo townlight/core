@@ -38,11 +38,13 @@ mount_agent_ready(
 
 | Keyword | Default | Behavior |
 |---|---|---|
-| `public_routes` | `("/health",)` | Drives `/llms.txt`, the filtered public OpenAPI allowlist, and the public policy/rate-limit middleware. Non-slash entries match exact paths; slash-ending entries match prefixes. |
-| `enforce_public_policy` | `True` | When `public_agents_enabled` is `false`, returns `403 public_agents_disabled` for `/llms.txt`, `/api/v1/public/openapi.json`, and configured `public_routes` (except `/health`). |
-| `public_rate_limit` | `True` | Applies a per-client sliding-window limit (`rate_limit_per_minute`, default `60`) to discovery endpoints and `public_routes`, returning `429 public_rate_limited` with `Retry-After`. `/health` stays exempt. |
-| `openapi_allowed_exact` / `openapi_allowed_prefixes` | `None` | Additional exact paths or prefixes included in `/api/v1/public/openapi.json`. |
-| `openapi_denied_prefixes` | `None` | Additional private prefixes excluded from `/api/v1/public/openapi.json` (staff/admin/agent prefixes are always denied). |
+| `public_routes` | `("/health",)` | Drives `/llms.txt`, the filtered public OpenAPI allowlist, and the public policy/rate-limit middleware. Non-slash entries match exact paths or `{param}` templates only (`/m/{id}` matches `/m/5`, not `/m/5/edit`); slash-ending entries match prefixes (`/public/` matches `/public` and `/public/x`). |
+| `enforce_public_policy` | `True` | Controls whether the middleware blocks matched public routes (`public_routes`, `openapi_allowed_exact`, `openapi_allowed_prefixes`) with `403 public_agents_disabled` when `public_agents_enabled` is `false`. `/llms.txt` and `/api/v1/public/openapi.json` always check `public_agents_enabled` directly and return `403 public_agents_disabled` when off, regardless of this flag. `/health` stays exempt. |
+| `public_rate_limit` | `True` | Applies a per-client sliding-window limit (`rate_limit_per_minute`, default `60`) to discovery endpoints and matched public routes, returning `429 public_rate_limited` with `Retry-After`. Keyed by the direct client IP (`request.client.host`); behind a reverse proxy, configure proxy-level rate limiting or ASGI client-IP forwarding. `/health` stays exempt. |
+| `openapi_allowed_exact` / `openapi_allowed_prefixes` | `None` | Additional exact/template paths or prefixes included in `/api/v1/public/openapi.json` and protected by the same public policy/rate-limit middleware. |
+| `openapi_denied_prefixes` | `None` | Additional private prefixes excluded from `/api/v1/public/openapi.json` and never treated as public (denied prefixes always win; staff/admin/agent prefixes are always denied). |
+
+Public OpenAPI filtering and the public policy/rate-limit middleware share one path matcher (`matches_public_path`), which normalizes paths (percent-decoding, backslash collapsing, duplicate-slash collapsing, `;` parameter stripping), strips any ASGI `root_path` prefix so mounted sub-apps cannot bypass the OFF switch, and evaluates denied prefixes before allowed entries. Settings are read from the `AgentAccessStore` sidecar via Starlette's threadpool so blocking file I/O does not stall the async event loop.
 
 ## Environment Policy Defaults
 
@@ -65,7 +67,7 @@ Unrecognized boolean strings log a warning and fail closed to `false`.
 | `GET` | `/llms.txt` | Machine-readable Markdown summary of public and operator surfaces (includes current `ai-input` / `ai-train` status). Returns `403 public_agents_disabled` when public agents are off. |
 | `GET` | `/api/v1/public/openapi.json` | Filtered public-only OpenAPI schema (no staff/admin/agent routes, no `securitySchemes`, pruned `$ref`s). Includes `public_routes` (non-slash exact paths; slash-ending prefixes) and excludes denied prefixes. Returns `403 public_agents_disabled` when public agents are off. |
 
-Public discovery endpoints and configured `public_routes` share a per-client sliding-window rate limiter (`rate_limit_per_minute`, default `60`) and return `429 public_rate_limited` with `Retry-After` when exceeded. `/health` is exempt.
+Public discovery endpoints and configured `public_routes` share a per-client sliding-window rate limiter (`rate_limit_per_minute`, default `60`) and return `429 public_rate_limited` with `Retry-After` when exceeded. The limiter is keyed by direct client IP (`request.client.host`) with a bounded LRU table (1024 keys) that evicts stale or least-recently-used non-blocked clients first so an actively blocked client is not reset under key pressure. `/health` is exempt.
 
 ## Operator Controls (Human Session Only — Level 3)
 
@@ -88,7 +90,7 @@ All operator routes run `assert_human_only_route` and reject `tl_agent_...` Bear
 
 Supported JSON-RPC methods: `initialize`, `notifications/*` (`202`), `ping` (in-memory counter, never evicts audit entries), `tools/list`, `tools/call`.
 
-Every authenticated call (except `ping`) is persisted to the bounded audit log using the Standard field name `path_or_tool`, including `mcp:rate_limited` (`429`) and `mcp:notifications/*` (`202`). Legacy sidecar files that stored audit entries under `target` are still read.
+Every authenticated call (except `ping`) is persisted to the bounded audit log using the Standard field name `path_or_tool`, including `mcp:notifications/*` (`202`). Rate-limited MCP calls persist at most one `mcp:rate_limited` (`429`) audit entry per token per 60-second window; additional 429s increment `rejected_summary.rate_limited_429` in memory so rate-limited floods cannot evict tool-read records from the 250-entry audit log. Blocking store I/O in the async MCP handler runs in Starlette's threadpool. Legacy sidecar files that stored audit entries under `target` are still read.
 
 ## Human-Only Gate Helper
 
@@ -96,5 +98,6 @@ Call `assert_human_only_route(request)` on municipal publication windows, policy
 
 ## Additional Exports
 
-- `SlidingWindowRateLimiter` — bounded in-memory per-client sliding-window limiter (`check(key, limit_per_minute=...) -> (allowed, retry_after_seconds)`).
+- `SlidingWindowRateLimiter` — bounded in-memory per-client sliding-window limiter (`check(key, limit_per_minute=...) -> (allowed, retry_after_seconds)`) with LRU eviction that prefers non-blocked clients.
+- `matches_public_path(path, *, allowed_exact, allowed_prefixes, denied_prefixes, root_path=None)` — shared public path matcher used by both the public OFF switch and public OpenAPI filtering.
 - `assert_public_agents_enabled(store)` — raises `403 public_agents_disabled` when public agents are off.

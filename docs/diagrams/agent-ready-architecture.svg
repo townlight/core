@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="843" height="552" viewBox="0 0 843 552">
+<defs><marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L9,3 L0,6 Z" fill="#475569"/></marker></defs>
+<rect width="843" height="552" fill="#ffffff"/>
+<line x1="226.8" y1="176.0" x2="298.8" y2="65.0" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<line x1="226.8" y1="176.0" x2="300.6" y2="176.0" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<line x1="521.0" y1="176.0" x2="594.8" y2="225.0" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<line x1="211.4" y1="276.0" x2="315.4" y2="285.0" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<line x1="506.2" y1="285.0" x2="598.5" y2="327.0" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<line x1="226.8" y1="376.0" x2="319.1" y2="385.0" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<line x1="502.5" y1="385.0" x2="598.5" y2="327.0" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<line x1="226.8" y1="376.0" x2="322.8" y2="487.0" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<line x1="211.4" y1="276.0" x2="322.8" y2="487.0" stroke="#475569" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="267.1" y="375.5" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#334155">403 Forbidden</text>
+<rect x="36.0" y="149.0" width="190.8" height="54.0" rx="10" fill="#e8f7ee" stroke="#166534" stroke-width="2"/>
+<text x="131.4" y="180.0" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#0f172a">Public Agent / Crawler</text>
+<rect x="298.8" y="36.0" width="224.0" height="58.0" rx="10" fill="#e8f7ee" stroke="#166534" stroke-width="2"/>
+<text x="410.8" y="61.0" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#0f172a">/robots.txt, /llms.txt &amp;</text>
+<text x="410.8" y="77.0" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#0f172a">/api/v1/public/openapi.json</text>
+<rect x="300.6" y="138.0" width="220.4" height="76.0" rx="10" fill="#e8f7ee" stroke="#166534" stroke-width="2"/>
+<text x="410.8" y="164.0" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#0f172a">Shared Public Path Matcher</text>
+<text x="410.8" y="180.0" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#0f172a">(exact, template, prefix,</text>
+<text x="410.8" y="196.0" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#0f172a">root_path)</text>
+<rect x="594.8" y="196.0" width="213.0" height="58.0" rx="10" fill="#e8f7ee" stroke="#166534" stroke-width="2"/>
+<text x="701.3" y="221.0" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#0f172a">Public Policy &amp;</text>
+<text x="701.3" y="237.0" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#0f172a">Sliding-Window Rate Limit</text>
+<rect x="51.4" y="247.0" width="160.0" height="58.0" rx="10" fill="#e7f5ff" stroke="#1d4ed8" stroke-width="2"/>
+<text x="131.4" y="272.0" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#0f172a">Delegated Agent</text>
+<text x="131.4" y="288.0" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#0f172a">(tl_agent_...)</text>
+<rect x="315.4" y="258.0" width="190.8" height="54.0" rx="10" fill="#e7f5ff" stroke="#1d4ed8" stroke-width="2"/>
+<text x="410.8" y="289.0" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#0f172a">POST /api/v1/agent/mcp</text>
+<rect x="598.5" y="298.0" width="205.6" height="58.0" rx="10" fill="#e7f5ff" stroke="#1d4ed8" stroke-width="2"/>
+<text x="701.3" y="323.0" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#0f172a">AgentAccessStore (Atomic</text>
+<text x="701.3" y="339.0" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#0f172a">JSON + Quarantine)</text>
+<rect x="36.0" y="349.0" width="190.8" height="54.0" rx="10" fill="#fff3d6" stroke="#9a6700" stroke-width="2"/>
+<text x="131.4" y="380.0" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#0f172a">Human Operator Session</text>
+<rect x="319.1" y="356.0" width="183.4" height="58.0" rx="10" fill="#fff3d6" stroke="#9a6700" stroke-width="2"/>
+<text x="410.8" y="381.0" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#0f172a">/api/v1/agent/policy,</text>
+<text x="410.8" y="397.0" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#0f172a">/tokens, /audit</text>
+<rect x="322.8" y="458.0" width="176.0" height="58.0" rx="10" fill="#fff3d6" stroke="#9a6700" stroke-width="2"/>
+<text x="410.8" y="483.0" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#0f172a">Human-Only Municipal</text>
+<text x="410.8" y="499.0" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#0f172a">Routes</text>
+</svg>

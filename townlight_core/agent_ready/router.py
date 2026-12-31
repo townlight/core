@@ -10,11 +10,15 @@ from typing import Any
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, StrictInt
+from starlette.concurrency import run_in_threadpool
 
 from townlight_core.agent_ready.openapi import (
+    DEFAULT_OPENAPI_EXACT,
     DEFAULT_PRIVATE_PREFIXES,
     DEFAULT_PUBLIC_PREFIXES,
     build_public_openapi,
+    matches_public_path,
+    strip_root_path,
 )
 from townlight_core.agent_ready.policy import (
     SlidingWindowRateLimiter,
@@ -28,7 +32,6 @@ from townlight_core.agent_ready.store import (
 )
 
 MCP_PROTOCOL_VERSION = "2025-06-18"
-DEFAULT_OPENAPI_EXACT = ("/health", "/healthz", "/robots.txt", "/llms.txt")
 PUBLIC_DISCOVERY_SELF_HANDLED = frozenset(
     {
         "/robots.txt",
@@ -144,6 +147,34 @@ def mount_agent_ready(
     tools = mcp_tools or {}
     public_routes_tuple = tuple(public_routes)
     public_limiter = SlidingWindowRateLimiter()
+    exact_routes = tuple(p for p in public_routes_tuple if not p.endswith("/"))
+    prefix_routes = tuple(p for p in public_routes_tuple if p.endswith("/"))
+    allowed_exact = tuple(
+        dict.fromkeys(
+            [
+                *DEFAULT_OPENAPI_EXACT,
+                *exact_routes,
+                *(openapi_allowed_exact or ()),
+            ]
+        )
+    )
+    allowed_prefixes = tuple(
+        dict.fromkeys(
+            [
+                *DEFAULT_PUBLIC_PREFIXES,
+                *prefix_routes,
+                *(openapi_allowed_prefixes or ()),
+            ]
+        )
+    )
+    denied_prefixes = tuple(
+        dict.fromkeys(
+            [
+                *DEFAULT_PRIVATE_PREFIXES,
+                *(openapi_denied_prefixes or ()),
+            ]
+        )
+    )
 
     def _public_rate_limit_response(request: Request, policy_limit: int) -> JSONResponse | None:
         if not public_rate_limit:
@@ -165,26 +196,23 @@ def mount_agent_ready(
             headers={"Retry-After": str(retry_after)},
         )
 
-    def _matches_public_route(path: str) -> bool:
-        if path.startswith("/api/v1/public/"):
-            return True
-        for route in public_routes_tuple:
-            trimmed = route.rstrip("/")
-            if not trimmed:
-                continue
-            if path == trimmed or path.startswith(trimmed + "/"):
-                return True
-        return False
-
     if enforce_public_policy or public_rate_limit:
 
         @app.middleware("http")
         async def _agent_public_policy_middleware(request: Request, call_next: Any) -> Any:
-            path = request.url.path
-            if path.startswith("/api/v1/agent/") or path in PUBLIC_DISCOVERY_SELF_HANDLED:
+            raw_path = request.scope.get("path") or request.url.path
+            root_path = request.scope.get("root_path") or ""
+            app_path = strip_root_path(raw_path, root_path)
+            if app_path.startswith("/api/v1/agent/") or app_path in PUBLIC_DISCOVERY_SELF_HANDLED:
                 return await call_next(request)
-            if _matches_public_route(path):
-                policy = store.policy()
+            if matches_public_path(
+                raw_path,
+                allowed_exact=allowed_exact,
+                allowed_prefixes=allowed_prefixes,
+                denied_prefixes=denied_prefixes,
+                root_path=root_path,
+            ):
+                policy = await run_in_threadpool(store.policy)
                 if enforce_public_policy and not policy.public_agents_enabled:
                     return _public_agents_disabled_response()
                 limited = _public_rate_limit_response(request, policy.rate_limit_per_minute)
@@ -231,34 +259,6 @@ def mount_agent_ready(
         limited = _public_rate_limit_response(request, policy.rate_limit_per_minute)
         if limited is not None:
             return limited
-        exact_routes = [p for p in public_routes_tuple if not p.endswith("/")]
-        prefix_routes = [p for p in public_routes_tuple if p.endswith("/")]
-        allowed_exact = tuple(
-            dict.fromkeys(
-                [
-                    *DEFAULT_OPENAPI_EXACT,
-                    *exact_routes,
-                    *(openapi_allowed_exact or ()),
-                ]
-            )
-        )
-        allowed_prefixes = tuple(
-            dict.fromkeys(
-                [
-                    *DEFAULT_PUBLIC_PREFIXES,
-                    *prefix_routes,
-                    *(openapi_allowed_prefixes or ()),
-                ]
-            )
-        )
-        denied_prefixes = tuple(
-            dict.fromkeys(
-                [
-                    *DEFAULT_PRIVATE_PREFIXES,
-                    *(openapi_denied_prefixes or ()),
-                ]
-            )
-        )
         return JSONResponse(
             build_public_openapi(
                 app,
@@ -372,9 +372,11 @@ def mount_agent_ready(
 
     @app.post("/api/v1/agent/mcp", include_in_schema=False)
     async def _mcp_post(request: Request) -> Response:
-        auth_result = store.authenticate_bearer(request.headers.get("authorization"))
+        auth_result = await run_in_threadpool(
+            store.authenticate_bearer, request.headers.get("authorization")
+        )
         if isinstance(auth_result, BearerAuthFailure):
-            store.record_rejected(auth_result.code)
+            await run_in_threadpool(store.record_rejected, auth_result.code)
             headers = {"Retry-After": str(auth_result.retry_after_secs)} if auth_result.retry_after_secs else {}
             return JSONResponse(
                 status_code=auth_result.status,
@@ -382,16 +384,24 @@ def mount_agent_ready(
                 headers=headers,
             )
 
-        retry_after = store.check_rate_limit(auth_result.token_id)
-        if retry_after is not None:
-            store.record_rejected("agent_rate_limited")
-            store.record_audit(
+        async def _audit(path_or_tool: str, outcome: str, status_code: int) -> None:
+            await run_in_threadpool(
+                store.record_audit,
                 token_id=auth_result.token_id,
                 token_name=auth_result.token_name,
                 method="POST",
-                path_or_tool="mcp:rate_limited",
-                outcome="rate_limited",
-                status_code=429,
+                path_or_tool=path_or_tool,
+                outcome=outcome,
+                status_code=status_code,
+            )
+
+        retry_after = await run_in_threadpool(store.check_rate_limit, auth_result.token_id)
+        if retry_after is not None:
+            await run_in_threadpool(store.record_rejected, "agent_rate_limited")
+            await run_in_threadpool(
+                store.record_rate_limited_audit,
+                token_id=auth_result.token_id,
+                token_name=auth_result.token_name,
             )
             return JSONResponse(
                 status_code=429,
@@ -402,24 +412,10 @@ def mount_agent_ready(
         try:
             payload = await request.json()
         except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
-            store.record_audit(
-                token_id=auth_result.token_id,
-                token_name=auth_result.token_name,
-                method="POST",
-                path_or_tool="mcp:invalid_json",
-                outcome="parse_error",
-                status_code=400,
-            )
+            await _audit("mcp:invalid_json", "parse_error", 400)
             return JSONResponse(status_code=400, content=_mcp_error(None, -32700, "Invalid JSON."))
         if not isinstance(payload, dict) or payload.get("jsonrpc") != "2.0":
-            store.record_audit(
-                token_id=auth_result.token_id,
-                token_name=auth_result.token_name,
-                method="POST",
-                path_or_tool="mcp:invalid_request",
-                outcome="invalid_request",
-                status_code=200,
-            )
+            await _audit("mcp:invalid_request", "invalid_request", 200)
             return JSONResponse(
                 status_code=200,
                 content=_mcp_error(payload.get("id") if isinstance(payload, dict) else None, -32600, "Invalid JSON-RPC 2.0 request."),
@@ -429,24 +425,10 @@ def mount_agent_ready(
         has_id = "id" in payload
         rpc_id = payload.get("id")
         if isinstance(method, str) and method.startswith("notifications/") and not has_id:
-            store.record_audit(
-                token_id=auth_result.token_id,
-                token_name=auth_result.token_name,
-                method="POST",
-                path_or_tool=f"mcp:{method}",
-                outcome="ok",
-                status_code=202,
-            )
+            await _audit(f"mcp:{method}", "ok", 202)
             return Response(status_code=202)
         if method == "initialize":
-            store.record_audit(
-                token_id=auth_result.token_id,
-                token_name=auth_result.token_name,
-                method="POST",
-                path_or_tool="mcp:initialize",
-                outcome="ok",
-                status_code=200,
-            )
+            await _audit("mcp:initialize", "ok", 200)
             return JSONResponse(
                 status_code=200,
                 content=_mcp_ok(
@@ -459,17 +441,10 @@ def mount_agent_ready(
                 ),
             )
         if method == "ping":
-            store.record_ping()
+            await run_in_threadpool(store.record_ping)
             return JSONResponse(status_code=200, content=_mcp_ok(rpc_id, {}))
         if method == "tools/list":
-            store.record_audit(
-                token_id=auth_result.token_id,
-                token_name=auth_result.token_name,
-                method="POST",
-                path_or_tool="mcp:tools/list",
-                outcome="ok",
-                status_code=200,
-            )
+            await _audit("mcp:tools/list", "ok", 200)
             return JSONResponse(
                 status_code=200,
                 content=_mcp_ok(
@@ -491,25 +466,11 @@ def mount_agent_ready(
             tool_name = params.get("name") if isinstance(params, dict) else None
             spec = tools.get(tool_name) if isinstance(tool_name, str) else None
             if spec is None:
-                store.record_audit(
-                    token_id=auth_result.token_id,
-                    token_name=auth_result.token_name,
-                    method="POST",
-                    path_or_tool=f"mcp:tool:{tool_name}",
-                    outcome="unknown_tool",
-                    status_code=200,
-                )
+                await _audit(f"mcp:tool:{tool_name}", "unknown_tool", 200)
                 return JSONResponse(status_code=200, content=_mcp_error(rpc_id, -32602, f"Unknown tool: {tool_name}"))
             required_scope, _, handler = spec
             if required_scope not in auth_result.scopes:
-                store.record_audit(
-                    token_id=auth_result.token_id,
-                    token_name=auth_result.token_name,
-                    method="POST",
-                    path_or_tool=f"mcp:tool:{tool_name}",
-                    outcome="forbidden_scope",
-                    status_code=200,
-                )
+                await _audit(f"mcp:tool:{tool_name}", "forbidden_scope", 200)
                 return JSONResponse(
                     status_code=200,
                     content=_mcp_ok(
@@ -521,17 +482,10 @@ def mount_agent_ready(
                     ),
                 )
             try:
-                data = handler()
+                data = await run_in_threadpool(handler)
                 encoded_data = json.dumps(data)
             except Exception as exc:  # noqa: BLE001 — arbitrary tool callbacks may raise any error
-                store.record_audit(
-                    token_id=auth_result.token_id,
-                    token_name=auth_result.token_name,
-                    method="POST",
-                    path_or_tool=f"mcp:tool:{tool_name}",
-                    outcome="tool_error",
-                    status_code=200,
-                )
+                await _audit(f"mcp:tool:{tool_name}", "tool_error", 200)
                 return JSONResponse(
                     status_code=200,
                     content=_mcp_ok(
@@ -542,14 +496,7 @@ def mount_agent_ready(
                         },
                     ),
                 )
-            store.record_audit(
-                token_id=auth_result.token_id,
-                token_name=auth_result.token_name,
-                method="POST",
-                path_or_tool=f"mcp:tool:{tool_name}",
-                outcome="ok",
-                status_code=200,
-            )
+            await _audit(f"mcp:tool:{tool_name}", "ok", 200)
             return JSONResponse(
                 status_code=200,
                 content=_mcp_ok(
@@ -560,12 +507,5 @@ def mount_agent_ready(
                     },
                 ),
             )
-        store.record_audit(
-            token_id=auth_result.token_id,
-            token_name=auth_result.token_name,
-            method="POST",
-            path_or_tool=f"mcp:{method}",
-            outcome="method_not_found",
-            status_code=200,
-        )
+        await _audit(f"mcp:{method}", "method_not_found", 200)
         return JSONResponse(status_code=200, content=_mcp_error(rpc_id, -32601, f"Method not found: {method}"))

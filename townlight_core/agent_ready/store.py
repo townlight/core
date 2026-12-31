@@ -32,6 +32,7 @@ MAX_ACTIVE_TOKENS = 64
 MAX_RETAINED_INACTIVE_TOKENS = 128
 INVALID_AUTH_LIMIT_PER_MINUTE = 30
 WINDOW_MS = 60_000
+MAX_RATE_LIMIT_AUDIT_KEYS = 1024
 
 
 class AgentStoreError(Exception):
@@ -331,6 +332,7 @@ class AgentAccessStore:
         self._valid_scopes = frozenset(valid_scopes)
         self._lock = threading.Lock()
         self._rate_windows: dict[str, deque[int]] = {}
+        self._rate_limit_audit_last: dict[str, int] = {}
         self._invalid_auth_window: deque[int] = deque()
         self._rejected = RejectedCallSummary()
         self._ping_count = 0
@@ -757,6 +759,46 @@ class AgentAccessStore:
             except AgentStoreError as exc:
                 self._audit_persist_failures += 1
                 LOGGER.warning("Failed to persist agent audit entry to %s: %s", self._path, exc)
+
+    def record_rate_limited_audit(
+        self,
+        *,
+        token_id: str,
+        token_name: str,
+        now_ms: int | None = None,
+    ) -> bool:
+        """Persist at most one ``mcp:rate_limited`` audit entry per token per minute.
+
+        Additional rate-limited calls within the same window are counted only in
+        memory via :meth:`record_rejected` so an agent cannot flood the bounded
+        audit log and evict tool-read records.
+        """
+        mono_ts = self._mono_ms() if now_ms is None else now_ms
+        cutoff = mono_ts - WINDOW_MS
+        with self._lock:
+            stale = [k for k, ts in self._rate_limit_audit_last.items() if ts <= cutoff]
+            for k in stale:
+                del self._rate_limit_audit_last[k]
+            if (
+                len(self._rate_limit_audit_last) >= MAX_RATE_LIMIT_AUDIT_KEYS
+                and token_id not in self._rate_limit_audit_last
+            ):
+                oldest = next(iter(self._rate_limit_audit_last))
+                del self._rate_limit_audit_last[oldest]
+            last = self._rate_limit_audit_last.get(token_id)
+            if last is not None and mono_ts - last < WINDOW_MS:
+                return False
+            self._rate_limit_audit_last[token_id] = mono_ts
+        self.record_audit(
+            token_id=token_id,
+            token_name=token_name,
+            method="POST",
+            path_or_tool="mcp:rate_limited",
+            outcome="rate_limited",
+            status_code=429,
+            now_ms=now_ms,
+        )
+        return True
 
     def audit_snapshot(self) -> dict[str, Any]:
         with self._lock, _interprocess_lock(self._lock_path):

@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import copy
+import functools
 import posixpath
+import re
 import urllib.parse
 from collections.abc import Sequence
 from typing import Any
 
 from fastapi import FastAPI
 
+DEFAULT_OPENAPI_EXACT = ("/health", "/healthz", "/robots.txt", "/llms.txt")
 DEFAULT_PUBLIC_PREFIXES = ("/api/v1/public/", "/api/public/")
 DEFAULT_PRIVATE_PREFIXES = (
     "/api/staff",
@@ -19,6 +22,8 @@ DEFAULT_PRIVATE_PREFIXES = (
     "/api/v1/staff",
     "/api/v1/admin",
 )
+
+_TEMPLATE_PART_RE = re.compile(r"\{([^{}]+)\}")
 
 
 def _normalize_path(raw: str) -> str:
@@ -33,27 +38,118 @@ def _normalize_path(raw: str) -> str:
     cleaned = posixpath.normpath("/".join(segments))
     if not cleaned.startswith("/"):
         cleaned = "/" + cleaned
+    # Collapse leading double slashes preserved by POSIX normpath so "//api/..."
+    # cannot bypass prefix matching.
+    cleaned = "/" + cleaned.lstrip("/")
     return cleaned
 
 
-def _is_allowed_public_path(
-    path: str,
-    allowed_exact: frozenset[str],
-    allowed_prefixes: tuple[str, ...],
-    denied_prefixes: tuple[str, ...],
-) -> bool:
-    import re
+def _normalize_route_pattern(raw: str) -> str:
+    s = raw.replace("\\", "/").strip()
+    if not s.startswith("/"):
+        s = "/" + s
+    while "//" in s:
+        s = s.replace("//", "/")
+    return s
 
+
+def strip_root_path(path: str, root_path: str | None) -> str:
+    """Return the normalized app-relative path after stripping an ASGI root_path."""
     norm = _normalize_path(path)
-    if re.search(r"%[0-9a-fA-F]{2}", norm):
-        return False
+    if root_path:
+        rp = _normalize_route_pattern(root_path).rstrip("/")
+        if rp:
+            if norm == rp:
+                return "/"
+            if norm.startswith(rp + "/"):
+                return norm[len(rp) :]
+    return norm
+
+
+@functools.lru_cache(maxsize=256)
+def _compile_template_regex(template: str, allow_subpaths: bool) -> re.Pattern[str]:
+    pat = _normalize_route_pattern(template)
+    if allow_subpaths:
+        pat = pat.rstrip("/")
+    parts: list[str] = []
+    last = 0
+    for match in _TEMPLATE_PART_RE.finditer(pat):
+        parts.append(re.escape(pat[last : match.start()]))
+        param = match.group(1)
+        parts.append(".*" if ":path" in param else "[^/]+")
+        last = match.end()
+    parts.append(re.escape(pat[last:]))
+    body = "".join(parts)
+    if allow_subpaths:
+        return re.compile("^" + body + "(?:/.*)?$")
+    return re.compile("^" + body + "$")
+
+
+def _is_denied_path(norm: str, denied_prefixes: Sequence[str]) -> bool:
     for denied in denied_prefixes:
-        d = denied.rstrip("/")
-        if norm == d or (d + "/") in (norm + "/"):
+        d = _normalize_path(denied).rstrip("/")
+        if not d:
+            continue
+        if norm == d or norm.startswith(d + "/"):
+            return True
+    return False
+
+
+def _matches_allowed_path(
+    norm: str,
+    allowed_exact: Sequence[str],
+    allowed_prefixes: Sequence[str],
+) -> bool:
+    for exact in allowed_exact:
+        pat = _normalize_route_pattern(exact)
+        if "{" in pat:
+            if _compile_template_regex(pat, False).match(norm):
+                return True
+        else:
+            trimmed = _normalize_path(pat).rstrip("/")
+            if norm == trimmed:
+                return True
+    for pref in allowed_prefixes:
+        pat = _normalize_route_pattern(pref)
+        if "{" in pat:
+            if _compile_template_regex(pat, True).match(norm):
+                return True
+        else:
+            trimmed = _normalize_path(pat).rstrip("/")
+            if trimmed and (norm == trimmed or norm.startswith(trimmed + "/")):
+                return True
+    return False
+
+
+def matches_public_path(
+    path: str,
+    *,
+    allowed_exact: Sequence[str],
+    allowed_prefixes: Sequence[str],
+    denied_prefixes: Sequence[str],
+    root_path: str | None = None,
+) -> bool:
+    """Single shared matcher used by public OpenAPI filtering and the OFF switch.
+
+    Non-slash exact entries match only that exact path (including ``{param}``
+    templates); slash-ending prefix entries match the base path and subpaths.
+    ``root_path`` prefixes are stripped so mounted apps and path-prefixed
+    deployments cannot bypass the public policy switch.
+    """
+    candidates: list[str] = []
+    norm = _normalize_path(path)
+    candidates.append(norm)
+    if root_path:
+        stripped = strip_root_path(path, root_path)
+        if stripped not in candidates:
+            candidates.append(stripped)
+    allowed = False
+    for candidate in candidates:
+        if _is_denied_path(candidate, denied_prefixes):
             return False
-    if norm in allowed_exact:
-        return True
-    return any(norm == pref.rstrip("/") or norm.startswith(pref) for pref in allowed_prefixes)
+        if _matches_allowed_path(candidate, allowed_exact, allowed_prefixes):
+            allowed = True
+    return allowed
 
 
 def _collect_refs(node: Any, out: set[str]) -> None:
@@ -81,7 +177,7 @@ def build_public_openapi(
     *,
     title: str | None = None,
     version: str | None = None,
-    allowed_exact: Sequence[str] = ("/health", "/healthz", "/robots.txt", "/llms.txt"),
+    allowed_exact: Sequence[str] = DEFAULT_OPENAPI_EXACT,
     allowed_prefixes: Sequence[str] = DEFAULT_PUBLIC_PREFIXES,
     denied_prefixes: Sequence[str] = DEFAULT_PRIVATE_PREFIXES,
 ) -> dict[str, Any]:
@@ -91,15 +187,14 @@ def build_public_openapi(
     ``securitySchemes``, and any component schemas unreferenced by the public paths.
     """
     full = copy.deepcopy(app.openapi())
-    allowed_set = frozenset(_normalize_path(p) for p in allowed_exact)
-    prefixes = tuple(
-        p if p.endswith("/") else (p + "/") for p in allowed_prefixes if p.strip("/")
-    )
-    denied = tuple(denied_prefixes)
-
     filtered_paths: dict[str, Any] = {}
     for path, path_item in full.get("paths", {}).items():
-        if not _is_allowed_public_path(path, allowed_set, prefixes, denied):
+        if not matches_public_path(
+            path,
+            allowed_exact=allowed_exact,
+            allowed_prefixes=allowed_prefixes,
+            denied_prefixes=denied_prefixes,
+        ):
             continue
         if not isinstance(path_item, dict):
             continue

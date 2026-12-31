@@ -7,7 +7,7 @@ import math
 import os
 import threading
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
@@ -107,7 +107,7 @@ class SlidingWindowRateLimiter:
         self._max_keys = max(1, max_keys)
         self._clock = clock
         self._lock = threading.Lock()
-        self._buckets: dict[str, deque[float]] = {}
+        self._buckets: OrderedDict[str, deque[float]] = OrderedDict()
 
     def check(self, key: str, *, limit_per_minute: int | None = None) -> tuple[bool, int]:
         """Return ``(allowed, retry_after_seconds)`` for ``key``."""
@@ -118,12 +118,14 @@ class SlidingWindowRateLimiter:
             if 1 <= limit_per_minute <= MAX_RATE_LIMIT_PER_MINUTE:
                 limit = limit_per_minute
         with self._lock:
-            if key not in self._buckets and len(self._buckets) >= self._max_keys:
+            if key in self._buckets:
+                self._buckets.move_to_end(key)
+            elif len(self._buckets) >= self._max_keys:
                 self._evict_stale(cutoff)
                 if len(self._buckets) >= self._max_keys:
-                    oldest = next(iter(self._buckets))
-                    del self._buckets[oldest]
+                    self._evict_one(limit)
             bucket = self._buckets.setdefault(key, deque())
+            self._buckets.move_to_end(key)
             while bucket and bucket[0] <= cutoff:
                 bucket.popleft()
             if len(bucket) >= limit:
@@ -136,6 +138,14 @@ class SlidingWindowRateLimiter:
         stale = [k for k, dq in self._buckets.items() if not dq or dq[-1] <= cutoff]
         for k in stale:
             del self._buckets[k]
+
+    def _evict_one(self, limit: int) -> None:
+        # Prefer evicting the least-recently-used client that is still under its
+        # limit so an actively rate-limited client is not reset by key pressure.
+        victim = next((k for k, dq in self._buckets.items() if len(dq) < limit), None)
+        if victim is None:
+            victim = next(iter(self._buckets))
+        del self._buckets[victim]
 
 
 def render_content_signal(policy: AgentAccessPolicy) -> str:

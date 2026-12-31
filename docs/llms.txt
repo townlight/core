@@ -9,11 +9,11 @@ Current release: `v1.3.0.dev5` (`agent_readiness_level: 1` in `install-manifest.
 - `/llms.txt` — machine-readable summary of public and operator routes; returns `403 public_agents_disabled` when public agents are off.
 - `/api/v1/public/openapi.json` — filtered OpenAPI schema containing public/health routes plus configured `public_routes` only (zero staff/admin/agent routes); returns `403 public_agents_disabled` when public agents are off.
 - `/health` — deterministic health check provided by each host module (stays available when public agents are off).
-- Public discovery endpoints and configured `public_routes` share a per-client sliding-window rate limit (`429 public_rate_limited` with `Retry-After`).
+- Public discovery endpoints and configured `public_routes` share one exact/template/prefix path matcher (`matches_public_path`, including `root_path` stripping and denied prefixes) and a per-client sliding-window rate limit (`429 public_rate_limited` with `Retry-After`, keyed by direct client IP, bounded LRU key table). `/health` stays exempt.
 
 ## Delegated Agent Access (Shared Library — Host Module Supplies UI)
 - `townlight_core.agent_ready` is a reusable single-process backend library; no standalone UI or CLI ships in `townlight/core`. Host Townlight modules mount `mount_agent_ready(...)`, provide `/health`, and supply operator web UI controls.
-- `POST /api/v1/agent/mcp` — scoped Bearer token (`tl_agent_<id>.<secret>`) JSON-RPC MCP endpoint. Audit entries use `path_or_tool` (including `mcp:rate_limited` and `mcp:notifications/*`).
+- `POST /api/v1/agent/mcp` — scoped Bearer token (`tl_agent_<id>.<secret>`) JSON-RPC MCP endpoint. Audit entries use `path_or_tool` (including `mcp:notifications/*`; rate-limited calls persist at most one `mcp:rate_limited` entry per token per 60s window and count every 429 in `rejected_summary.rate_limited_429` so floods cannot evict tool-read records).
 - Operator controls (human session only; Bearer tokens refused with `403`): `/api/v1/agent/policy`, `/api/v1/agent/tokens`, `DELETE /api/v1/agent/tokens/{id}`, `/api/v1/agent/audit`.
 
 ## Install

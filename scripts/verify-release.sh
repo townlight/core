@@ -144,7 +144,9 @@ PY
 )
 MANIFEST_URLS_OK=$("${PYTHON_CMD[@]}" - <<'PY'
 import json
+import re
 from pathlib import Path
+
 p = Path("install-manifest.json")
 if not p.is_file():
     print("missing")
@@ -152,11 +154,21 @@ if not p.is_file():
 data = json.loads(p.read_text(encoding="utf-8"))
 ver = data.get("version", "")
 plats = data.get("platforms") or []
-ok = bool(plats)
+ok = bool(plats) and bool(ver)
+ver_pat = re.compile(rf"(?<![0-9A-Za-z.]){re.escape(ver)}(?![0-9A-Za-z.])")
 for plat in plats:
     dl = plat.get("download_url", "")
     cs = plat.get("checksums_url", "")
-    if ver not in dl or ver not in cs or "releases/download/" not in dl or "releases/download/" not in cs:
+    si = plat.get("silent_install", "")
+    hb = plat.get("headless_bootstrap", "")
+    if not isinstance(dl, str) or not isinstance(cs, str):
+        ok = False
+        continue
+    if not ver_pat.search(dl) or not ver_pat.search(cs):
+        ok = False
+    if "releases/download/" not in dl or "releases/download/" not in cs:
+        ok = False
+    if not isinstance(si, str) or not si.strip() or not isinstance(hb, str) or not hb.strip():
         ok = False
 print("ok" if ok else "invalid")
 PY
@@ -168,9 +180,9 @@ else
     fail "install-manifest.json version mismatch"
 fi
 if [ "$MANIFEST_URLS_OK" = "ok" ]; then
-    pass "install-manifest.json download and checksums URLs match version"
+    pass "install-manifest.json download/checksums URLs match exact version and install commands are present"
 else
-    fail "install-manifest.json download/checksums URLs invalid or missing"
+    fail "install-manifest.json download/checksums URLs invalid or install commands missing"
 fi
 
 # --- 3b. release provenance fixtures ----------------------------------------
@@ -190,6 +202,11 @@ for f in README.md CHANGELOG.md CONTRIBUTING.md LICENSE .gitignore docs/index.ht
         fail "missing: $f"
     fi
 done
+if "${PYTHON_CMD[@]}" scripts/gen-user-manual.py --check; then
+    pass "USER-MANUAL.docx / USER-MANUAL.pdf artifacts intact"
+else
+    fail "USER-MANUAL artifacts damaged or missing"
+fi
 
 # --- 5. build artifacts ------------------------------------------------------
 info "5. build artifacts"

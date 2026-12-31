@@ -1,6 +1,6 @@
 Agent-Ready Standard (v1.3.0.dev5)
 
-Townlight Core v1.3.0.dev5 ships the reusable townlight_core.agent_ready library implementing the ForkCommons Agent-Ready Standard v1.0 as reusable Level 0-3 building blocks (agent_readiness_level: 1 in install-manifest.json for the current release wheel, because host modules supply /health, operator UI, and CLI). See install-manifest.json, docs/llms.txt, and docs/AGENT-API.md.
+Townlight Core v1.3.0.dev5 ships the reusable townlight_core.agent_ready library implementing the ForkCommons Agent-Ready Standard v1.0 as reusable Level 0-3 building blocks (agent_readiness_level: 1 in install-manifest.json for the current release wheel, because host modules supply /health, operator UI, and CLI). See install-manifest.json, docs/llms.txt, and docs/AGENT-API.md. Host modules mount mount_agent_ready(...) once to expose /robots.txt, /llms.txt, filtered public-only /api/v1/public/openapi.json, scoped revocable tl_agent_... Bearer tokens, POST /api/v1/agent/mcp (off by default), shared exact/template/prefix public policy enforcement (including root_path stripping and LRU sliding-window rate limiting), deduped rate-limited audit entries, and assert_human_only_route() gates.
 
 Windows 1.13.0.3 current release
 
