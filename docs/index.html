@@ -50,6 +50,15 @@
     </figure>
     </div>
   </section>
+  <section class="landing-section landing-band" aria-labelledby="agent-ready-core">
+    <div class="landing-wrap">
+      <div class="eyebrow">Standalone package release · v1.3.0.dev5 · Agent-Ready Level 3</div>
+      <h2 id="agent-ready-core">ForkCommons Agent-Ready Standard v1.0</h2>
+      <p class="component-version">Townlight Core <code>v1.3.0.dev5</code> ships the reusable <code>townlight_core.agent_ready</code> library for FastAPI modules (<code>agent_readiness_level: 3</code>).</p>
+      <p class="section-intro">Host modules mount <code>mount_agent_ready(...)</code> once to provide <code>/robots.txt</code> (with <code>Content-Signal</code> defaulting to <code>search=yes, ai-input=yes, ai-train=no</code>), <code>/llms.txt</code>, filtered public-only <code>/api/v1/public/openapi.json</code>, operator-controlled scoped <code>tl_agent_...</code> Bearer tokens, <code>POST /api/v1/agent/mcp</code> (off by default), and <code>assert_human_only_route()</code> human-only gates.</p>
+      <ul class="landing-link-list"><li><a href="https://github.com/townlight/core/releases/tag/v1.3.0.dev5">v1.3.0.dev5 release and wheel</a></li><li><a href="https://github.com/townlight/core/tree/v1.3.0.dev5">v1.3.0.dev5 source</a></li><li><a href="https://github.com/townlight/core/blob/v1.3.0.dev5/docs/AGENT-API.md">Agent API reference</a></li><li><a href="https://github.com/forkcommons/.github/blob/main/docs/AGENT-READY-STANDARD.md">Agent-Ready Standard v1.0</a></li></ul>
+    </div>
+  </section>
   <section class="landing-section landing-band" aria-labelledby="candidate-core">
     <div class="landing-wrap">
       <div class="eyebrow">Signed public beta · Windows 1.13.0.3</div>
@@ -99,7 +108,7 @@
       <div class="eyebrow">For technical teams</div>
       <h2 id="technical">Inspect the implementation.</h2>
       <p class="section-intro">Trace the workflow to the component source pinned by the Windows release. Use the reference for integration details and the repository to report an issue or contribute a change.</p>
-      <ul class="landing-link-list"><li><a href="https://github.com/townlight/core/tree/v1.3.0.dev4">Released component source</a></li><li><a href="https://townlight.github.io/api/core.html">API reference</a></li><li><a href="https://github.com/townlight/core">Repository and contributions</a></li></ul>
+      <ul class="landing-link-list"><li><a href="https://github.com/townlight/core/tree/v1.3.0.dev5">Latest package source (v1.3.0.dev5)</a></li><li><a href="https://github.com/townlight/core/tree/v1.3.0.dev4">Windows 1.13.0.3 component source (v1.3.0.dev4)</a></li><li><a href="https://townlight.github.io/api/core.html">API reference</a></li><li><a href="https://github.com/townlight/core">Repository and contributions</a></li></ul>
 
       <details>
         <summary>View the Core architecture diagram</summary>

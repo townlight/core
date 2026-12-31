@@ -2,7 +2,7 @@
 
 > Shared municipal platform package providing accounts, audit trail, ingestion, local runtime contracts, and the reusable `townlight_core.agent_ready` Level 0-3 module for Townlight applications.
 
-Published release: `v1.3.0.dev4` (`agent_readiness_level: 1`). Unreleased `main` adds `townlight_core.agent_ready` (`unreleased_main_level: 3`).
+Published release: `v1.3.0.dev5` (`agent_readiness_level: 3`), shipping the reusable `townlight_core.agent_ready` library for FastAPI modules.
 
 ## Public & Discovery Endpoints (Provided via `mount_agent_ready`)
 - `/robots.txt` — emits `Content-Signal` (`search=yes, ai-input=yes, ai-train=no` by default) with `Allow` ahead of `Disallow`.
@@ -16,6 +16,6 @@ Published release: `v1.3.0.dev4` (`agent_readiness_level: 1`). Unreleased `main`
 - Operator controls (human session only; Bearer tokens refused with `403`): `/api/v1/agent/policy`, `/api/v1/agent/tokens`, `DELETE /api/v1/agent/tokens/{id}`, `/api/v1/agent/audit`.
 
 ## Install
-- Python wheel (`v1.3.0.dev4`): `pip install townlight_core-1.3.0.dev4-py3-none-any.whl`
+- Python wheel (`v1.3.0.dev5`): `pip install townlight_core-1.3.0.dev5-py3-none-any.whl`
 - Manifest: [install-manifest.json](../install-manifest.json)
 - Standard: [ForkCommons Agent-Ready Standard v1.0](https://github.com/forkcommons/.github/blob/main/docs/AGENT-READY-STANDARD.md)

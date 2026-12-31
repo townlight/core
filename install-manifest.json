@@ -1,23 +1,22 @@
 {
   "schema_version": "1.0",
   "product": "Townlight Core",
-  "summary": "Shared municipal platform Python library for the Townlight suite (post-v1.3.0.dev4 main adds the reusable single-process townlight_core.agent_ready Level 0-3 library for FastAPI modules; host modules supply the /health route, operator UI, and CLI).",
-  "version": "1.3.0.dev4",
+  "summary": "Shared municipal platform Python library for the Townlight suite. The v1.3.0.dev5 wheel ships the reusable single-process townlight_core.agent_ready Level 0-3 library for FastAPI modules; host modules supply the /health route, operator UI, and CLI.",
+  "version": "1.3.0.dev5",
   "license": "Apache-2.0",
   "homepage": "https://townlight.github.io/manuals/core.html",
   "repository": "https://github.com/townlight/core",
-  "agent_readiness_level": 1,
-  "unreleased_main_level": 3,
+  "agent_readiness_level": 3,
   "platforms": [
     {
       "os": "cross-platform",
       "arch": "any",
       "install_kind": "source",
-      "download_url": "https://github.com/townlight/core/releases/download/v1.3.0.dev4/townlight_core-1.3.0.dev4-py3-none-any.whl",
-      "checksums_url": "https://github.com/townlight/core/releases/download/v1.3.0.dev4/SHA256SUMS.txt",
+      "download_url": "https://github.com/townlight/core/releases/download/v1.3.0.dev5/townlight_core-1.3.0.dev5-py3-none-any.whl",
+      "checksums_url": "https://github.com/townlight/core/releases/download/v1.3.0.dev5/SHA256SUMS.txt",
       "signature_note": "Verify SHA256SUMS.txt and release-attestation.json.bundle on GitHub Releases.",
-      "silent_install": "python -m pip install --no-input townlight_core-1.3.0.dev4-py3-none-any.whl",
-      "headless_bootstrap": "python -m pip install --no-input townlight_core-1.3.0.dev4-py3-none-any.whl"
+      "silent_install": "python -m pip install --no-input townlight_core-1.3.0.dev5-py3-none-any.whl",
+      "headless_bootstrap": "python -m pip install --no-input townlight_core-1.3.0.dev5-py3-none-any.whl"
     }
   ],
   "health_endpoints": [

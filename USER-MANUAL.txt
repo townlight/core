@@ -1,3 +1,7 @@
+Shared Agent-Ready Support (v1.3.0.dev5)
+
+Townlight Core v1.3.0.dev5 ships the reusable townlight_core.agent_ready library implementing the ForkCommons Agent-Ready Standard v1.0 (agent_readiness_level: 3). See docs/AGENT-API.md and docs/llms.txt.
+
 Windows 1.13.0.3 current release
 
 Townlight for Windows 1.13.0.3 is the current signed public beta. See the release notes and acceptance record.

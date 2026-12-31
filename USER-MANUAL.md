@@ -2,10 +2,10 @@
 
 Townlight for Windows 1.13.0.3 is the current signed public beta. See the [release notes](https://github.com/townlight/townlight/releases/tag/townlight-windows-v1.13.0.3) and [acceptance record](https://github.com/townlight/townlight/releases/download/townlight-windows-v1.13.0.3/ACCEPTANCE-Windows-1.13.0.3.md).
 
-## Shared Agent-Ready Support (Unreleased `main`, post-`v1.3.0.dev4`)
+## Shared Agent-Ready Support (`v1.3.0.dev5`)
 
 ### Non-Technical Overview
-Townlight Core now includes a shared **Agent-Ready** toolkit that lets every Townlight app welcome helpful AI assistants for public records and discovery while keeping staff workflows protected. Public discovery defaults ON, bulk AI model training defaults OFF (`ai-train=no`), and delegated assistant tokens default OFF until a human administrator explicitly turns them on and creates a limited, revocable key. If a module's agent-settings file is ever damaged, it sets the bad file aside for inspection and locks both public and delegated agent settings closed until an administrator resets them.
+Townlight Core `v1.3.0.dev5` ships a shared **Agent-Ready** toolkit that lets every Townlight app welcome helpful AI assistants for public records and discovery while keeping staff workflows protected. Public discovery defaults ON, bulk AI model training defaults OFF (`ai-train=no`), and delegated assistant tokens default OFF until a human administrator explicitly turns them on and creates a limited, revocable key. If a module's agent-settings file is ever damaged, it sets the bad file aside for inspection and locks both public and delegated agent settings closed until an administrator resets them.
 
 ### Technical Reference
 Host FastAPI modules import `townlight_core.agent_ready` (stdlib + FastAPI/Pydantic only, no database or Docker required) and call `mount_agent_ready(app, product_name=..., version=..., summary=..., store=AgentAccessStore(...), require_operator=..., mcp_tools=...)`.
