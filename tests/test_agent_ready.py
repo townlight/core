@@ -1908,3 +1908,87 @@ def test_trailing_newline_and_root_path_enforce_public_policy_and_rate_limit(tmp
     assert first_r.status_code in {200, 404}, first_r.text
     second_r = limited_root.get("/core//llms.txt")
     assert second_r.status_code == 429
+
+
+def test_health_and_robots_stay_exempt_when_proxy_strips_root_path_prefix(tmp_path: Path) -> None:
+    app, _ = _make_app(tmp_path)
+    op = {"X-Operator": "clerk-1"}
+    # Proxy sets root_path="/core" but forwards paths without the /core prefix.
+    proxied = TestClient(app, root_path="/core")
+    assert proxied.get("/health").status_code == 200
+    assert proxied.get("/robots.txt").status_code == 200
+
+    client_off = TestClient(app, root_path="/core")
+    assert client_off.put(
+        "/api/v1/agent/policy", headers=op, json={"public_agents_enabled": False}
+    ).status_code == 200
+    health_off = proxied.get("/health")
+    assert health_off.status_code == 200
+    robots_off = proxied.get("/robots.txt")
+    assert robots_off.status_code == 200
+    assert "search=no" in robots_off.text
+    # Trailing-newline health/robots are still not exempt even with stripped prefix.
+    for path in ("/health%0A", "/robots.txt%0A"):
+        resp = proxied.get(path)
+        assert resp.status_code == 403, path
+        assert resp.json()["error"]["code"] == "public_agents_disabled"
+
+    assert client_off.put(
+        "/api/v1/agent/policy",
+        headers=op,
+        json={"public_agents_enabled": True, "rate_limit_per_minute": 1},
+    ).status_code == 200
+    limited = TestClient(app, client=("198.51.100.61", 50000), root_path="/core")
+    for _ in range(4):
+        assert limited.get("/health").status_code == 200
+        assert limited.get("/robots.txt").status_code == 200
+
+
+def test_trailing_newline_parameter_route_with_root_path_enforces_public_policy(tmp_path: Path) -> None:
+    app = FastAPI(title="Template Demo", version="1.0.0")
+    store = AgentAccessStore(tmp_path / "agent-access.json", valid_scopes=("read",))
+
+    def require_operator(x_operator: str | None = Header(default=None)) -> str:
+        if x_operator != "clerk-1":
+            raise HTTPException(status_code=401, detail="Operator session required.")
+        return x_operator
+
+    @app.get("/m/{item_id}")
+    def item(item_id: str) -> dict[str, Any]:
+        return {"id": item_id}
+
+    mount_agent_ready(
+        app,
+        product_name="Template Demo",
+        version="1.0.0",
+        summary="Template route with root_path.",
+        store=store,
+        require_operator=require_operator,
+        public_routes=("/health", "/m/{id}"),
+    )
+    op = {"X-Operator": "clerk-1"}
+    plain = TestClient(app)
+    mounted = TestClient(app, root_path="/core")
+    assert plain.put("/api/v1/agent/policy", headers=op, json={"public_agents_enabled": False}).status_code == 200
+    for client, path in (
+        (plain, "/m/%0D"),
+        (plain, "/m/%0A"),
+        (mounted, "/core/m/%0D"),
+        (mounted, "/core/m/%0A"),
+    ):
+        resp = client.get(path)
+        assert resp.status_code == 403, path
+        assert resp.json()["error"]["code"] == "public_agents_disabled"
+
+    assert plain.put(
+        "/api/v1/agent/policy",
+        headers=op,
+        json={"public_agents_enabled": True, "rate_limit_per_minute": 1},
+    ).status_code == 200
+    limited = TestClient(app, client=("198.51.100.62", 50000), root_path="/core")
+    for path in ("/core/m/%0D", "/core/m/%0A"):
+        statuses = [limited.get(path).status_code for _ in range(4)]
+        assert statuses[0] == 200, (path, statuses)
+        assert statuses[1:] == [429, 429, 429], (path, statuses)
+        # Reset the shared limiter bucket between paths by using a fresh client.
+        limited = TestClient(app, client=("198.51.100.63", 50000), root_path="/core")

@@ -230,12 +230,12 @@ def mount_agent_ready(
             )
             if (
                 app_path in ("/robots.txt", "/health", "/healthz")
-                and raw_path == canonical_raw
+                and raw_path in (app_path, canonical_raw)
             ):
                 return await call_next(request)
             if (
                 app_path in ("/llms.txt", "/api/v1/public/openapi.json")
-                and raw_path == canonical_raw
+                and raw_path in (app_path, canonical_raw)
             ):
                 return await call_next(request)
             if matches_public_path(

@@ -153,7 +153,9 @@ def _leaves_static_root(path: str) -> bool:
 
 def _public_path_candidates(path: str, root_path: str | None) -> list[str]:
     candidates: list[str] = []
-    for raw in (path, _strip_root_prefix(path, root_path)):
+    stripped = _strip_root_prefix(path, root_path)
+    tail = path[len(path.rstrip("\r\n")) :]
+    for raw in (path, stripped, stripped + tail):
         if raw not in candidates:
             candidates.append(raw)
     slash_path = path.replace("\\", "/")
