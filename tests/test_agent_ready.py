@@ -1992,3 +1992,68 @@ def test_trailing_newline_parameter_route_with_root_path_enforces_public_policy(
         assert statuses[1:] == [429, 429, 429], (path, statuses)
         # Reset the shared limiter bucket between paths by using a fresh client.
         limited = TestClient(app, client=("198.51.100.63", 50000), root_path="/core")
+
+
+def test_trailing_slash_public_variants_enforce_off_switch_and_rate_limit(tmp_path: Path) -> None:
+    app = FastAPI(title="Slash Demo", version="1.0.0")
+    store = AgentAccessStore(tmp_path / "agent-access.json", valid_scopes=("read",))
+
+    def require_operator(x_operator: str | None = Header(default=None)) -> str:
+        if x_operator != "clerk-1":
+            raise HTTPException(status_code=401, detail="Operator session required.")
+        return x_operator
+
+    @app.get("/health")
+    def health() -> dict[str, Any]:
+        return {"ok": True}
+
+    @app.get("/api/v1/public/items")
+    def items() -> dict[str, Any]:
+        return {"items": []}
+
+    @app.get("/api/v1/public/trail/")
+    def trail() -> dict[str, Any]:
+        return {"trail": []}
+
+    @app.get("/m/{item_id}")
+    def item(item_id: str) -> dict[str, Any]:
+        return {"id": item_id}
+
+    mount_agent_ready(
+        app,
+        product_name="Slash Demo",
+        version="1.0.0",
+        summary="Trailing-slash public policy regression.",
+        store=store,
+        require_operator=require_operator,
+        public_routes=("/health", "/api/v1/public/items", "/api/v1/public/trail/", "/m/{id}"),
+    )
+    op = {"X-Operator": "clerk-1"}
+    client = TestClient(app)
+    assert client.put("/api/v1/agent/policy", headers=op, json={"public_agents_enabled": False}).status_code == 200
+    for path in (
+        "/api/v1/public/items",
+        "/api/v1/public/items/",
+        "/api/v1/public/trail",
+        "/api/v1/public/trail/",
+        "/m/abc",
+        "/m/abc/",
+        "/health/",
+        "/robots.txt/",
+        "/llms.txt/",
+    ):
+        resp = client.get(path, follow_redirects=False)
+        assert resp.status_code == 403, (path, resp.status_code)
+        assert resp.json()["error"]["code"] == "public_agents_disabled"
+
+    assert client.put(
+        "/api/v1/agent/policy",
+        headers=op,
+        json={"public_agents_enabled": True, "rate_limit_per_minute": 1},
+    ).status_code == 200
+    rl = TestClient(app, client=("198.51.100.70", 50000))
+    assert rl.get("/api/v1/public/items/", follow_redirects=False).status_code == 307
+    assert rl.get("/api/v1/public/items/", follow_redirects=False).status_code == 429
+    rl2 = TestClient(app, client=("198.51.100.71", 50000))
+    assert rl2.get("/m/abc/", follow_redirects=False).status_code == 307
+    assert rl2.get("/m/abc/", follow_redirects=False).status_code == 429

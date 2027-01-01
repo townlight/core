@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterable
 
 from cryptography.fernet import Fernet
@@ -67,6 +68,15 @@ def parse_csv_setting(value: str | Iterable[str] | None) -> list[str]:
     if isinstance(value, str):
         return [part.strip() for part in value.split(",") if part.strip()]
     return [str(part).strip() for part in value if str(part).strip()]
+
+
+def resolve_database_url(env_var: str, default: str) -> str:
+    """Return a stripped database URL from ``env_var``, or ``default`` when unset or blank."""
+
+    raw = os.environ.get(env_var)
+    if raw is None or not raw.strip():
+        return default
+    return raw.strip()
 
 
 def validate_secret_setting(
@@ -147,6 +157,7 @@ __all__ = [
     "ConfigValidationError",
     "looks_like_placeholder",
     "parse_csv_setting",
+    "resolve_database_url",
     "validate_fernet_key_setting",
     "validate_password_setting",
     "validate_secret_setting",

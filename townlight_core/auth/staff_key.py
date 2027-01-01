@@ -32,7 +32,7 @@ def staff_key_gate(env_var: str, header: str) -> Callable[..., AuthenticatedPrin
         staff_key: str | None = Header(default=None, alias=header),
     ) -> AuthenticatedPrincipal:
         expected_key = os.environ.get(env_var)
-        if expected_key is None or not expected_key:
+        if expected_key is None or not expected_key.strip():
             raise HTTPException(
                 status_code=503,
                 detail={

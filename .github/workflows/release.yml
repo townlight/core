@@ -10,7 +10,7 @@ on:
       release_tag:
         description: "Published release tag to rehearse from cold caches"
         required: true
-        default: "v1.3.0.dev6"
+        default: "v1.3.0.dev7"
 
 permissions:
   contents: write

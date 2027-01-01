@@ -7,6 +7,7 @@ from townlight_core.security import (
     ConfigValidationError,
     looks_like_placeholder,
     parse_csv_setting,
+    resolve_database_url,
     validate_fernet_key_setting,
     validate_password_setting,
     validate_secret_setting,
@@ -60,3 +61,24 @@ def test_password_validation_rejects_common_or_short_values(value: str) -> None:
 
 def test_password_validation_accepts_strong_password() -> None:
     validate_password_setting("S3cure!FreshAdminPwd-2026", setting_name="FIRST_ADMIN_PASSWORD")
+
+
+def test_resolve_database_url_handles_unset_blank_whitespace_and_padded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    default = "sqlite:///./default.db"
+    monkeypatch.delenv("TEST_MODULE_DB_URL", raising=False)
+    assert resolve_database_url("TEST_MODULE_DB_URL", default) == default
+
+    for blank in ("", "   ", "\t\n"):
+        monkeypatch.setenv("TEST_MODULE_DB_URL", blank)
+        assert resolve_database_url("TEST_MODULE_DB_URL", default) == default
+
+    monkeypatch.setenv("TEST_MODULE_DB_URL", "  sqlite:///./custom.db  ")
+    assert resolve_database_url("TEST_MODULE_DB_URL", default) == "sqlite:///./custom.db"
+
+    monkeypatch.setenv("TEST_MODULE_DB_URL", "postgresql+asyncpg://user:pw@db:5432/app")
+    assert (
+        resolve_database_url("TEST_MODULE_DB_URL", default)
+        == "postgresql+asyncpg://user:pw@db:5432/app"
+    )
