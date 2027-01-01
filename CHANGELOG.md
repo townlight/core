@@ -18,6 +18,14 @@ MINOR; bug fixes ship as PATCH.
 
 ## [Unreleased]
 
+## [1.3.0.dev7] - 2027-01-01
+
+### Fixed
+- `townlight_core.auth.staff_key_gate()` now treats blank or whitespace-only `*_STAFF_API_KEY` env values as unconfigured (`503`) even if the request sends matching whitespace.
+- Added shared `resolve_database_url(env_var, default)` helper in `townlight_core.security.config_validation` (re-exported from `townlight_core.security` and `townlight_core`) so modules consistently fall back to their default URL when `*_DB_URL` is unset, empty, or whitespace-only, and strip surrounding whitespace otherwise.
+- Pinned `.github/workflows/update-keeper.yml` to `townlight/.github/.github/workflows/update-keeper.yml@603f0e139ad27673b90d0aba8530bffe8d74e9e6` and added `agent-manifest` to its `required` check list.
+- Added regression tests covering trailing-slash public route variants under `public_agents_enabled=False` (`403`) and sliding-window rate limits (`429`).
+
 ## [1.3.0.dev6] - 2026-12-31
 
 ### Fixed

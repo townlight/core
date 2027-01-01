@@ -29,7 +29,7 @@ def test_release_workflow_uploads_explicit_downloaded_asset_files() -> None:
     publish_script = workflow["jobs"]["publish-release"]["steps"][0]["run"]
 
     assert release_tag["required"] is True
-    assert release_tag["default"] == "v1.3.0.dev6"
+    assert release_tag["default"] == "v1.3.0.dev7"
     assert "v*" in tag_triggers
     assert "townlight_core-*-freeze" in tag_triggers
     assert workflow["jobs"]["cleanroom-rehearsal"]["if"] == "github.event_name == 'workflow_dispatch'"
@@ -91,3 +91,22 @@ def test_co9_audit_report_has_post_publication_status() -> None:
     assert "| v1.0 release is published. | GitHub release page | True |" in report
     assert "Release tag is intentionally not created until after PR/main CI." not in report
     assert "Final `v1.0` Sigstore bundle cannot be verified until" not in report
+
+
+def test_update_keeper_required_checks_match_workflow_check_names() -> None:
+    workflow_dir = Path(".github/workflows")
+    keeper = yaml.safe_load((workflow_dir / "update-keeper.yml").read_text(encoding="utf-8"))
+    required_raw = keeper["jobs"]["keep"]["with"]["required"]
+    required_names = [part.strip() for part in required_raw.split(",") if part.strip()]
+
+    available: set[str] = set()
+    for path in workflow_dir.glob("*.yml"):
+        if path.name == "update-keeper.yml":
+            continue
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        for job_id, job in (data.get("jobs") or {}).items():
+            if isinstance(job, dict):
+                available.add(str(job.get("name") or job_id))
+
+    missing = [name for name in required_names if name not in available]
+    assert not missing, f"update-keeper required checks not found in workflow check names: {missing}"

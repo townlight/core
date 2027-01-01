@@ -458,6 +458,20 @@ def test_staff_key_gate_requires_config(monkeypatch: pytest.MonkeyPatch) -> None
     assert "Set CIVIC_TEST_STAFF_API_KEY" in exc_info.value.detail["fix"]
 
 
+@pytest.mark.parametrize("blank_key", ["", "   ", "\t\n"])
+def test_staff_key_gate_treats_blank_or_whitespace_env_as_unconfigured(
+    monkeypatch: pytest.MonkeyPatch, blank_key: str
+) -> None:
+    monkeypatch.setenv("CIVIC_TEST_STAFF_API_KEY", blank_key)
+    dependency = staff_key_gate("CIVIC_TEST_STAFF_API_KEY", "X-CivicTest-Staff-Key")
+
+    with pytest.raises(HTTPException) as exc_info:
+        dependency(role="staff", staff_key=blank_key)
+
+    assert exc_info.value.status_code == 503
+    assert exc_info.value.detail["message"] == "Staff API key auth is not configured."
+
+
 def test_staff_key_gate_rejects_wrong_role(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CIVIC_TEST_STAFF_API_KEY", "secret")
     dependency = staff_key_gate("CIVIC_TEST_STAFF_API_KEY", "X-CivicTest-Staff-Key")

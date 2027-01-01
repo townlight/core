@@ -1,6 +1,6 @@
 # Core operations documentation and historical evidence
 
-The current candidate is `townlight-core` 1.3.0.dev6 with principal import
+The current candidate is `townlight-core` 1.3.0.dev7 with principal import
 `townlight_core`. Its README, user manual and governing `AGENTS.md` describe
 current source and fresh-install boundaries. Windows MSI 1.7.0.1 is [published](https://github.com/townlight/townlight/releases/tag/townlight-beta-1-windows-1.7.0.1). Its [acceptance summary](https://github.com/townlight/townlight/releases/download/townlight-beta-1-windows-1.7.0.1/ACCEPTANCE-Windows-1.7.0.1.md) identifies the tested workflows and limits; standalone source checks remain separate.
 

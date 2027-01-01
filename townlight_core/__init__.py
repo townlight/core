@@ -16,7 +16,7 @@ Townlight Core is a library, not an end-user application.
 
 from __future__ import annotations
 
-__version__ = "1.3.0.dev6"
+__version__ = "1.3.0.dev7"
 
 from townlight_core.audit import (
     ZERO_HASH,
@@ -211,6 +211,7 @@ from townlight_core.security import (
     normalize_allowlist,
     normalize_trusted_proxy_cidrs,
     parse_csv_setting,
+    resolve_database_url,
     validate_fernet_key_setting,
     validate_odbc_connection_string,
     validate_password_setting,
@@ -373,6 +374,7 @@ __all__ = [
     "record_task_attempt",
     "register_handler",
     "renew_local_task",
+    "resolve_database_url",
     "roles_grant_access",
     "run_fixtures",
     "run_one_local_task",

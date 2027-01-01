@@ -1,8 +1,8 @@
 # Townlight Core — Agent-Ready Standard v1.0 API Reference
 
-Townlight Core `v1.3.0.dev6` ships `townlight_core.agent_ready`, a reusable single-process Level 0–3 library (stdlib + FastAPI/Pydantic, no running database or Docker needed) implementing the [ForkCommons Agent-Ready Standard v1.0](https://github.com/forkcommons/.github/blob/main/docs/AGENT-READY-STANDARD.md).
+Townlight Core `v1.3.0.dev7` ships `townlight_core.agent_ready`, a reusable single-process Level 0–3 library (stdlib + FastAPI/Pydantic, no running database or Docker needed) implementing the [ForkCommons Agent-Ready Standard v1.0](https://github.com/forkcommons/.github/blob/main/docs/AGENT-READY-STANDARD.md).
 
-The `v1.3.0.dev6` wheel is a library package (`agent_readiness_level: 1` in `install-manifest.json`): it ships reusable Level 0–3 building blocks rather than a standalone hosted service. Host Townlight modules mount `mount_agent_ready(...)` once, supply `/health`, and supply operator web UI controls.
+The `v1.3.0.dev7` wheel is a library package (`agent_readiness_level: 1` in `install-manifest.json`): it ships reusable Level 0–3 building blocks rather than a standalone hosted service. Host Townlight modules mount `mount_agent_ready(...)` once, supply `/health`, and supply operator web UI controls.
 
 ## Mounting Helper
 
